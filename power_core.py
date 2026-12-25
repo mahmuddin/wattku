@@ -17,8 +17,10 @@ import sqlite3
 import threading
 import time
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone as dt_timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 APP_NAME = "WattKu"
 CONFIG_DIR = Path.home() / ".config" / "wattku"
@@ -56,6 +58,26 @@ WORKLOAD_PRESETS: list[dict[str, Any]] = [
     {"id": "router", "label": "Router Wi-Fi (24 jam)", "watts": 10.0, "hours": 24.0, "note": "Menyala sepanjang hari"},
 ]
 
+TIMEZONE_PRESETS: list[dict[str, Any]] = [
+    {"id": "Asia/Jakarta", "label": "WIB — Asia/Jakarta (UTC+07:00)", "abbr": "WIB", "offset_minutes": 420},
+    {"id": "Asia/Makassar", "label": "WITA — Asia/Makassar (UTC+08:00)", "abbr": "WITA", "offset_minutes": 480},
+    {"id": "Asia/Jayapura", "label": "WIT — Asia/Jayapura (UTC+09:00)", "abbr": "WIT", "offset_minutes": 540},
+    {"id": "UTC", "label": "UTC — Universal Time (UTC+00:00)", "abbr": "UTC", "offset_minutes": 0},
+    {"id": "system", "label": "Ikuti Zona Waktu Sistem", "abbr": "SYS", "offset_minutes": None},
+    {"id": "custom", "label": "Offset UTC Manual (Custom)", "abbr": "UTC", "offset_minutes": None},
+]
+
+_ID_DAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+_ID_DAYS_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
+_ID_MONTHS = [
+    "", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+]
+_ID_MONTHS_SHORT = [
+    "", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+    "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+]
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "tariff_id": "r1_1300",
     "tariff_rp_per_kwh": 1444.70,
@@ -66,6 +88,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "log_interval_sec": 5.0,
     "retention_days": 90,
     "co2_kg_per_kwh": CO2_KG_PER_KWH,
+    "timezone": "Asia/Jakarta",
+    "utc_offset_minutes": 420,
 }
 
 
@@ -137,6 +161,15 @@ def _sanitize_config(cfg: dict[str, Any]) -> dict[str, Any]:
     out["log_interval_sec"] = min(60.0, max(1.0, _safe_float(out["log_interval_sec"], DEFAULT_CONFIG["log_interval_sec"])))
     out["retention_days"] = max(7, min(3650, int(_safe_float(out["retention_days"], DEFAULT_CONFIG["retention_days"]))))
     out["co2_kg_per_kwh"] = max(0.0, min(2.0, _safe_float(out["co2_kg_per_kwh"], DEFAULT_CONFIG["co2_kg_per_kwh"])))
+    tz_val = str(out.get("timezone") or DEFAULT_CONFIG["timezone"]).strip()
+    if tz_val not in ("system", "custom", "UTC"):
+        try:
+            ZoneInfo(tz_val)
+        except ZoneInfoNotFoundError:
+            tz_val = DEFAULT_CONFIG["timezone"]
+    out["timezone"] = tz_val
+    offset_min = _safe_int(out.get("utc_offset_minutes"), DEFAULT_CONFIG["utc_offset_minutes"])
+    out["utc_offset_minutes"] = max(-720, min(840, offset_min))
     return out
 
 
@@ -148,12 +181,114 @@ def save_config(updates: dict[str, Any]) -> dict[str, Any]:
             if preset["id"] == updates["tariff_id"] and preset["id"] != "custom":
                 cfg["tariff_rp_per_kwh"] = preset["rate"]
                 break
+    if "timezone" in updates and "utc_offset_minutes" not in updates:
+        for preset in TIMEZONE_PRESETS:
+            if preset["id"] == updates["timezone"] and preset["offset_minutes"] is not None:
+                cfg["utc_offset_minutes"] = preset["offset_minutes"]
+                break
     clean = _sanitize_config(cfg)
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     tmp_path = CONFIG_PATH.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(clean, indent=2), encoding="utf-8")
     os.replace(tmp_path, CONFIG_PATH)
     return clean
+
+
+def _format_utc_offset(offset_minutes: int) -> str:
+    sign = "+" if offset_minutes >= 0 else "-"
+    abs_min = abs(int(offset_minutes))
+    return f"UTC{sign}{abs_min // 60:02d}:{abs_min % 60:02d}"
+
+
+def resolve_tzinfo(cfg: dict[str, Any] | None = None) -> tuple[Any, str, str]:
+    """Return (tzinfo, timezone_id, abbr) based on config."""
+    c = cfg if cfg is not None else load_config()
+    tz_id = str(c.get("timezone") or "Asia/Jakarta")
+    if tz_id == "system":
+        local_tz = datetime.now().astimezone().tzinfo or dt_timezone.utc
+        abbr = datetime.now(local_tz).tzname() or "LOCAL"
+        return local_tz, "system", abbr
+    if tz_id == "custom":
+        offset_min = max(-720, min(840, _safe_int(c.get("utc_offset_minutes"), 420)))
+        tz = dt_timezone(timedelta(minutes=offset_min))
+        return tz, "custom", _format_utc_offset(offset_min)
+    if tz_id == "UTC":
+        return dt_timezone.utc, "UTC", "UTC"
+    try:
+        tz = ZoneInfo(tz_id)
+        abbr_map = {"Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT"}
+        abbr = abbr_map.get(tz_id) or (datetime.now(tz).tzname() or tz_id)
+        return tz, tz_id, abbr
+    except ZoneInfoNotFoundError:
+        return dt_timezone(timedelta(hours=7)), "Asia/Jakarta", "WIB"
+
+
+def _format_id_date(dt: datetime, short: bool = False) -> str:
+    day_name = (_ID_DAYS_SHORT if short else _ID_DAYS)[dt.weekday()]
+    month_name = (_ID_MONTHS_SHORT if short else _ID_MONTHS)[dt.month]
+    return f"{day_name}, {dt.day} {month_name} {dt.year}"
+
+
+def _format_id_short_no_day(dt: datetime) -> str:
+    return f"{dt.day} {_ID_MONTHS_SHORT[dt.month]} {dt.year}"
+
+
+def format_date_key_info(date_key: str) -> dict[str, str]:
+    try:
+        d = datetime.strptime(date_key, "%Y-%m-%d")
+        return {
+            "day_name": _ID_DAYS[d.weekday()],
+            "day_short": _ID_DAYS_SHORT[d.weekday()],
+            "date_label": f"{d.day} {_ID_MONTHS_SHORT[d.month]} {d.year}",
+            "date_full": _format_id_date(d, short=False),
+            "day_label": _format_id_date(d, short=True),
+        }
+    except ValueError:
+        return {"day_name": "", "day_short": "", "date_label": date_key, "date_full": date_key, "day_label": date_key}
+
+
+def get_time_info(cfg: dict[str, Any] | None = None, ts: float | None = None) -> dict[str, Any]:
+    now_ts = time.time() if ts is None else float(ts)
+    tz, tz_id, abbr = resolve_tzinfo(cfg)
+    dt = datetime.fromtimestamp(now_ts, tz=tz)
+    y_dt = dt - timedelta(days=1)
+    offset_td = dt.utcoffset() or timedelta(0)
+    offset_minutes = int(round(offset_td.total_seconds() / 60.0))
+    offset_str = _format_utc_offset(offset_minutes)
+    display_tz = abbr if abbr.startswith("UTC") else f"{abbr} ({offset_str})"
+    return {
+        "ts": now_ts,
+        "timezone": tz_id,
+        "abbr": abbr,
+        "offset_minutes": offset_minutes,
+        "offset_str": offset_str,
+        "sql_modifier": f"{offset_minutes:+d} minutes",
+        "tz_label": display_tz,
+        "date_key": dt.strftime("%Y-%m-%d"),
+        "yesterday_key": y_dt.strftime("%Y-%m-%d"),
+        "day_name": _ID_DAYS[dt.weekday()],
+        "day_short": _ID_DAYS_SHORT[dt.weekday()],
+        "date_display": _format_id_date(dt, short=False),
+        "date_short": _format_id_short_no_day(dt),
+        "yesterday_display": _format_id_date(y_dt, short=True),
+        "yesterday_short": _format_id_short_no_day(y_dt),
+        "time_display": dt.strftime("%H:%M:%S"),
+        "iso_datetime": dt.isoformat(),
+    }
+
+
+def get_day_bounds(
+    cfg: dict[str, Any] | None = None,
+    day_offset: int = 0,
+    now_ts: float | None = None,
+) -> tuple[float, float, str]:
+    now_ts = time.time() if now_ts is None else float(now_ts)
+    tz, _tz_id, _abbr = resolve_tzinfo(cfg)
+    dt = datetime.fromtimestamp(now_ts, tz=tz)
+    target_date = (dt + timedelta(days=day_offset)).date()
+    start_dt = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=tz)
+    end_dt = start_dt + timedelta(days=1)
+    return start_dt.timestamp(), end_dt.timestamp(), target_date.strftime("%Y-%m-%d")
 
 
 class LoggerLock:
@@ -729,51 +864,248 @@ class WattKuDB:
             ).fetchall()
         return [dict(r) for r in reversed(rows)]
 
-    def get_daily_summary(self, days: int = 30) -> list[dict[str, Any]]:
-        cutoff = time.time() - max(1, min(365, int(days))) * 86400
+    def get_daily_summary(self, days: int = 30, cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        c = cfg if cfg is not None else load_config()
+        tinfo = get_time_info(c)
+        sql_mod = tinfo["sql_modifier"]
+        today_key = tinfo["date_key"]
+        yesterday_key = tinfo["yesterday_key"]
+        n_days = max(1, min(3650, int(days)))
+        start_ts, _end_ts, _key = get_day_bounds(c, day_offset=-(n_days - 1), now_ts=tinfo["ts"])
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
                 SELECT
-                    strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') AS day,
+                    strftime('%Y-%m-%d', ts, 'unixepoch', ?) AS day,
                     COUNT(*) AS samples,
                     SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
+                    SUM(CASE WHEN dt <= 120.0 AND ac_online = 1 AND source_mode != 'battery' THEN dt ELSE 0 END) AS ac_duration_sec,
+                    SUM(CASE WHEN dt <= 120.0 AND (ac_online = 0 OR source_mode = 'battery') THEN dt ELSE 0 END) AS bat_duration_sec,
                     AVG(wall_w) AS avg_wall_w,
                     MAX(wall_w) AS max_wall_w,
                     MIN(wall_w) AS min_wall_w,
                     AVG(pkg_w) AS avg_pkg_w,
                     SUM(energy_wh_delta) AS total_wh,
+                    SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN energy_wh_delta ELSE 0 END) AS ac_wh,
+                    SUM(CASE WHEN ac_online = 0 OR source_mode = 'battery' THEN energy_wh_delta ELSE 0 END) AS bat_wh,
                     SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN cost_rp_delta ELSE 0 END) AS total_rp
                 FROM samples
                 WHERE ts >= ?
                 GROUP BY day
                 ORDER BY day DESC
                 """,
-                (cutoff,),
+                (sql_mod, start_ts),
             ).fetchall()
         result: list[dict[str, Any]] = []
         for r in rows:
+            day_key = r["day"]
             total_wh = float(r["total_wh"] or 0.0)
+            ac_wh = float(r["ac_wh"] or 0.0)
+            bat_wh = float(r["bat_wh"] or 0.0)
+            dinfo = format_date_key_info(day_key)
             result.append(
                 {
-                    "day": r["day"],
+                    "day": day_key,
+                    "day_name": dinfo["day_name"],
+                    "day_short": dinfo["day_short"],
+                    "date_label": dinfo["date_label"],
+                    "day_label": dinfo["day_label"],
+                    "is_today": day_key == today_key,
+                    "is_yesterday": day_key == yesterday_key,
                     "samples": int(r["samples"]),
                     "duration_hours": round(float(r["duration_sec"] or 0.0) / 3600.0, 2),
+                    "ac_hours": round(float(r["ac_duration_sec"] or 0.0) / 3600.0, 2),
+                    "bat_hours": round(float(r["bat_duration_sec"] or 0.0) / 3600.0, 2),
                     "avg_wall_w": round(float(r["avg_wall_w"] or 0.0), 2),
                     "max_wall_w": round(float(r["max_wall_w"] or 0.0), 2),
                     "min_wall_w": round(float(r["min_wall_w"] or 0.0), 2),
                     "avg_pkg_w": round(float(r["avg_pkg_w"] or 0.0), 2),
                     "total_wh": round(total_wh, 2),
                     "total_kwh": round(total_wh / 1000.0, 4),
+                    "ac_wh": round(ac_wh, 2),
+                    "ac_kwh": round(ac_wh / 1000.0, 4),
+                    "bat_wh": round(bat_wh, 2),
+                    "bat_kwh": round(bat_wh / 1000.0, 4),
                     "total_rp": round(float(r["total_rp"] or 0.0), 0),
                 }
             )
         return result
 
-    def get_totals(self) -> dict[str, Any]:
+    def get_hourly_breakdown(
+        self,
+        date_key: str | None = None,
+        cfg: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        c = cfg if cfg is not None else load_config()
+        tinfo = get_time_info(c)
+        target_key = (date_key or tinfo["date_key"]).strip()
+        parsed_date = datetime.strptime(target_key, "%Y-%m-%d").date()
+        tz, _tz_id, _abbr = resolve_tzinfo(c)
+        start_dt = datetime(parsed_date.year, parsed_date.month, parsed_date.day, 0, 0, 0, tzinfo=tz)
+        end_dt = start_dt + timedelta(days=1)
+        start_ts = start_dt.timestamp()
+        end_ts = end_dt.timestamp()
+        sql_mod = tinfo["sql_modifier"]
+        dinfo = format_date_key_info(target_key)
+
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    strftime('%H', ts, 'unixepoch', ?) AS hr,
+                    COUNT(*) AS samples,
+                    SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
+                    SUM(CASE WHEN dt <= 120.0 AND ac_online = 1 AND source_mode = 'ac_idle' THEN dt ELSE 0 END) AS ac_idle_sec,
+                    SUM(CASE WHEN dt <= 120.0 AND ac_online = 1 AND source_mode = 'charging' THEN dt ELSE 0 END) AS charging_sec,
+                    SUM(CASE WHEN dt <= 120.0 AND (ac_online = 0 OR source_mode = 'battery') THEN dt ELSE 0 END) AS bat_sec,
+                    AVG(wall_w) AS avg_wall_w,
+                    MAX(wall_w) AS max_wall_w,
+                    AVG(pkg_w) AS avg_pkg_w,
+                    SUM(energy_wh_delta) AS total_wh,
+                    SUM(CASE WHEN ac_online = 1 AND source_mode = 'ac_idle' THEN energy_wh_delta ELSE 0 END) AS ac_idle_wh,
+                    SUM(CASE WHEN ac_online = 1 AND source_mode = 'charging' THEN energy_wh_delta ELSE 0 END) AS charging_wh,
+                    SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN energy_wh_delta ELSE 0 END) AS ac_wh,
+                    SUM(CASE WHEN ac_online = 0 OR source_mode = 'battery' THEN energy_wh_delta ELSE 0 END) AS bat_wh,
+                    SUM(CASE WHEN ac_online = 1 AND source_mode = 'ac_idle' THEN cost_rp_delta ELSE 0 END) AS ac_idle_rp,
+                    SUM(CASE WHEN ac_online = 1 AND source_mode = 'charging' THEN cost_rp_delta ELSE 0 END) AS charging_rp,
+                    SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN cost_rp_delta ELSE 0 END) AS total_rp
+                FROM samples
+                WHERE ts >= ? AND ts < ?
+                GROUP BY hr
+                ORDER BY hr ASC
+                """,
+                (sql_mod, start_ts, end_ts),
+            ).fetchall()
+
+        hours: list[dict[str, Any]] = []
+        tot_samples = 0
+        tot_sec = 0.0
+        tot_ac_idle_sec = 0.0
+        tot_charging_sec = 0.0
+        tot_bat_sec = 0.0
+        tot_wh = 0.0
+        tot_ac_idle_wh = 0.0
+        tot_charging_wh = 0.0
+        tot_ac_wh = 0.0
+        tot_bat_wh = 0.0
+        tot_ac_idle_rp = 0.0
+        tot_charging_rp = 0.0
+        tot_rp = 0.0
+        max_w = 0.0
+
+        for r in rows:
+            hr = str(r["hr"])
+            samples = int(r["samples"] or 0)
+            dur_sec = float(r["duration_sec"] or 0.0)
+            ac_idle_sec = float(r["ac_idle_sec"] or 0.0)
+            charging_sec = float(r["charging_sec"] or 0.0)
+            bat_sec = float(r["bat_sec"] or 0.0)
+            wh = float(r["total_wh"] or 0.0)
+            ac_idle_wh = float(r["ac_idle_wh"] or 0.0)
+            charging_wh = float(r["charging_wh"] or 0.0)
+            ac_wh = float(r["ac_wh"] or 0.0)
+            bat_wh = float(r["bat_wh"] or 0.0)
+            ac_idle_rp = float(r["ac_idle_rp"] or 0.0)
+            charging_rp = float(r["charging_rp"] or 0.0)
+            rp = float(r["total_rp"] or 0.0)
+            peak_w = float(r["max_wall_w"] or 0.0)
+
+            tot_samples += samples
+            tot_sec += dur_sec
+            tot_ac_idle_sec += ac_idle_sec
+            tot_charging_sec += charging_sec
+            tot_bat_sec += bat_sec
+            tot_wh += wh
+            tot_ac_idle_wh += ac_idle_wh
+            tot_charging_wh += charging_wh
+            tot_ac_wh += ac_wh
+            tot_bat_wh += bat_wh
+            tot_ac_idle_rp += ac_idle_rp
+            tot_charging_rp += charging_rp
+            tot_rp += rp
+            if peak_w > max_w:
+                max_w = peak_w
+
+            hours.append(
+                {
+                    "hour": hr,
+                    "label": f"{hr}:00–{hr}:59",
+                    "samples": samples,
+                    "duration_min": round(dur_sec / 60.0, 1),
+                    "ac_min": round((ac_idle_sec + charging_sec) / 60.0, 1),
+                    "ac_idle_min": round(ac_idle_sec / 60.0, 1),
+                    "charging_min": round(charging_sec / 60.0, 1),
+                    "bat_min": round(bat_sec / 60.0, 1),
+                    "avg_wall_w": round(float(r["avg_wall_w"] or 0.0), 1),
+                    "max_wall_w": round(peak_w, 1),
+                    "avg_pkg_w": round(float(r["avg_pkg_w"] or 0.0), 1),
+                    "total_wh": round(wh, 2),
+                    "ac_wh": round(ac_wh, 2),
+                    "ac_idle_wh": round(ac_idle_wh, 2),
+                    "charging_wh": round(charging_wh, 2),
+                    "bat_wh": round(bat_wh, 2),
+                    "ac_idle_rp": round(ac_idle_rp, 2),
+                    "charging_rp": round(charging_rp, 2),
+                    "total_rp": round(rp, 2),
+                }
+            )
+
+        avg_w_weighted = (tot_wh / (tot_sec / 3600.0)) if tot_sec > 0 else 0.0
+        eff_rate = (tot_rp / (tot_ac_wh / 1000.0)) if tot_ac_wh > 0.01 else float(c.get("tariff_rp_per_kwh", 1444.7))
+        return {
+            "date": target_key,
+            "day_label": dinfo["date_full"],
+            "day_short": dinfo["day_short"],
+            "is_today": target_key == tinfo["date_key"],
+            "is_yesterday": target_key == tinfo["yesterday_key"],
+            "tz_label": tinfo["tz_label"],
+            "hours": hours,
+            "summary": {
+                "samples": tot_samples,
+                "duration_min": round(tot_sec / 60.0, 1),
+                "duration_hours": round(tot_sec / 3600.0, 2),
+                "ac_min": round((tot_ac_idle_sec + tot_charging_sec) / 60.0, 1),
+                "ac_idle_min": round(tot_ac_idle_sec / 60.0, 1),
+                "charging_min": round(tot_charging_sec / 60.0, 1),
+                "bat_min": round(tot_bat_sec / 60.0, 1),
+                "avg_wall_w": round(avg_w_weighted, 1),
+                "max_wall_w": round(max_w, 1),
+                "total_wh": round(tot_wh, 2),
+                "total_kwh": round(tot_wh / 1000.0, 4),
+                "ac_wh": round(tot_ac_wh, 2),
+                "ac_kwh": round(tot_ac_wh / 1000.0, 4),
+                "ac_idle_wh": round(tot_ac_idle_wh, 2),
+                "charging_wh": round(tot_charging_wh, 2),
+                "bat_wh": round(tot_bat_wh, 2),
+                "bat_kwh": round(tot_bat_wh / 1000.0, 4),
+                "ac_idle_rp": round(tot_ac_idle_rp, 2),
+                "charging_rp": round(tot_charging_rp, 2),
+                "total_rp": round(tot_rp, 2),
+                "effective_tariff_rp": round(eff_rate, 2),
+            },
+        }
+
+    def get_totals(self, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        c = cfg if cfg is not None else load_config()
         now = time.time()
+        tinfo = get_time_info(c, now)
+        today_start, today_end, today_key = get_day_bounds(c, day_offset=0, now_ts=now)
+        yest_start, yest_end, yest_key = get_day_bounds(c, day_offset=-1, now_ts=now)
         with self._lock, self._connect() as conn:
             row_all = conn.execute(
+                """
+                SELECT COUNT(*) AS samples,
+                       MIN(ts) AS oldest_ts,
+                       SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
+                       SUM(energy_wh_delta) AS total_wh,
+                       SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN cost_rp_delta ELSE 0 END) AS total_rp,
+                       AVG(wall_w) AS avg_wall_w,
+                       COUNT(DISTINCT strftime('%Y-%m-%d', ts, 'unixepoch', ?)) AS days_recorded
+                FROM samples
+                """,
+                (tinfo["sql_modifier"],),
+            ).fetchone()
+            row_today = conn.execute(
                 """
                 SELECT COUNT(*) AS samples,
                        SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
@@ -781,43 +1113,74 @@ class WattKuDB:
                        SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN cost_rp_delta ELSE 0 END) AS total_rp,
                        AVG(wall_w) AS avg_wall_w
                 FROM samples
-                """
+                WHERE ts >= ? AND ts < ?
+                """,
+                (today_start, today_end),
             ).fetchone()
-            row_today = conn.execute(
+            row_yest = conn.execute(
                 """
-                SELECT SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
+                SELECT COUNT(*) AS samples,
+                       SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
                        SUM(energy_wh_delta) AS total_wh,
                        SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN cost_rp_delta ELSE 0 END) AS total_rp,
                        AVG(wall_w) AS avg_wall_w
                 FROM samples
-                WHERE strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') =
-                      strftime('%Y-%m-%d', ?, 'unixepoch', 'localtime')
+                WHERE ts >= ? AND ts < ?
                 """,
-                (now,),
+                (yest_start, yest_end),
             ).fetchone()
         all_wh = float(row_all["total_wh"] or 0.0)
         today_wh = float(row_today["total_wh"] or 0.0)
+        yest_wh = float(row_yest["total_wh"] or 0.0)
         all_duration_sec = float(row_all["duration_sec"] or 0.0)
         today_duration_sec = float(row_today["duration_sec"] or 0.0)
+        yest_duration_sec = float(row_yest["duration_sec"] or 0.0)
+        oldest_ts = row_all["oldest_ts"]
+        oldest_info = get_time_info(c, float(oldest_ts)) if oldest_ts is not None else None
         return {
             "total_samples": int(row_all["samples"] or 0),
+            "days_recorded": int(row_all["days_recorded"] or 0),
+            "retention_days": int(c.get("retention_days", 90)),
+            "oldest_ts": float(oldest_ts) if oldest_ts is not None else None,
+            "oldest_date": oldest_info["date_key"] if oldest_info else None,
+            "oldest_date_label": oldest_info["date_display"] if oldest_info else None,
             "all_duration_sec": round(all_duration_sec, 1),
             "all_hours": round(all_duration_sec / 3600.0, 2),
             "all_wh": round(all_wh, 2),
             "all_kwh": round(all_wh / 1000.0, 4),
             "all_rp": round(float(row_all["total_rp"] or 0.0), 0),
             "all_avg_wall_w": round(float(row_all["avg_wall_w"] or 0.0), 2),
+            "today_date": today_key,
+            "today_day_name": tinfo["day_name"],
+            "today_date_short": tinfo["date_short"],
+            "today_date_display": tinfo["date_display"],
+            "today_samples": int(row_today["samples"] or 0),
             "today_duration_sec": round(today_duration_sec, 1),
             "today_hours": round(today_duration_sec / 3600.0, 2),
             "today_wh": round(today_wh, 2),
             "today_kwh": round(today_wh / 1000.0, 4),
             "today_rp": round(float(row_today["total_rp"] or 0.0), 0),
             "today_avg_wall_w": round(float(row_today["avg_wall_w"] or 0.0), 2),
+            "yesterday_date": yest_key,
+            "yesterday_date_short": tinfo["yesterday_short"],
+            "yesterday_date_display": tinfo["yesterday_display"],
+            "yesterday_samples": int(row_yest["samples"] or 0),
+            "yesterday_duration_sec": round(yest_duration_sec, 1),
+            "yesterday_hours": round(yest_duration_sec / 3600.0, 2),
+            "yesterday_wh": round(yest_wh, 2),
+            "yesterday_kwh": round(yest_wh / 1000.0, 4),
+            "yesterday_rp": round(float(row_yest["total_rp"] or 0.0), 0),
+            "yesterday_avg_wall_w": round(float(row_yest["avg_wall_w"] or 0.0), 2),
+            "timezone": tinfo["timezone"],
+            "tz_label": tinfo["tz_label"],
+            "utc_offset_str": tinfo["offset_str"],
             "db_path": str(self.db_path),
             "db_size_kb": round(self.db_path.stat().st_size / 1024.0, 1) if self.db_path.exists() else 0.0,
         }
 
-    def export_csv(self, days: int = 30) -> str:
+    def export_csv(self, days: int = 30, cfg: dict[str, Any] | None = None) -> str:
+        c = cfg if cfg is not None else load_config()
+        tinfo = get_time_info(c)
         cutoff = time.time() - max(1, min(3650, int(days))) * 86400
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -825,12 +1188,12 @@ class WattKuDB:
             "timestamp", "local_time", "dt_sec", "source_mode", "ac_online",
             "bat_status", "bat_pct", "pkg_w", "core_w", "uncore_w", "bat_w",
             "display_w", "baseline_w", "dc_total_w", "wall_w", "brightness_pct",
-            "cpu_pct", "ram_pct", "energy_wh_delta", "cost_rp_delta",
+            "cpu_pct", "ram_pct", "energy_wh_delta", "cost_rp_delta", "utc_offset",
         ])
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT ts, strftime('%Y-%m-%d %H:%M:%S', ts, 'unixepoch', 'localtime') AS local_time,
+                SELECT ts, strftime('%Y-%m-%d %H:%M:%S', ts, 'unixepoch', ?) AS local_time,
                        dt, source_mode, ac_online, bat_status, bat_pct, pkg_w, core_w,
                        uncore_w, bat_w, display_w, baseline_w, dc_total_w, wall_w,
                        brightness_pct, cpu_pct, ram_pct, energy_wh_delta, cost_rp_delta
@@ -838,10 +1201,10 @@ class WattKuDB:
                 WHERE ts >= ?
                 ORDER BY ts ASC
                 """,
-                (cutoff,),
+                (tinfo["sql_modifier"], cutoff),
             ).fetchall()
             for r in rows:
-                writer.writerow(list(r))
+                writer.writerow([*list(r), tinfo["offset_str"]])
         return buf.getvalue()
 
     def clear_all(self) -> None:

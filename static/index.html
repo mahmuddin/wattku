@@ -364,6 +364,114 @@
       margin-top: 3px;
     }
 
+    .date-tag {
+      font-size: 11px;
+      color: var(--ink-soft);
+      font-weight: 500;
+      margin-left: 4px;
+    }
+
+    /* Active Day / Date / Clock / UTC Bar */
+    .day-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding: 11px 16px;
+      margin-bottom: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .day-bar-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      min-width: 0;
+    }
+    .day-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .day-sub {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+    .day-bar-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .day-clock {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      letter-spacing: 0.01em;
+    }
+    .day-link {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--ink-muted);
+    }
+    .day-link:hover {
+      color: var(--ink);
+      border-color: var(--accent);
+    }
+    .day-badge {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      font-family: var(--sans);
+      vertical-align: middle;
+    }
+    .day-badge.today {
+      background: var(--teal-soft);
+      color: var(--teal);
+    }
+    .day-badge.yesterday {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .tz-preview {
+      margin-bottom: 14px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .tz-preview strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .field-hint {
+      font-size: 11.5px;
+      color: var(--ink-soft);
+      margin-top: 4px;
+    }
+    .history-controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .history-controls select {
+      width: auto;
+      padding: 6px 10px;
+      font-size: 12.5px;
+    }
+
     /* Breakdown stacked bar */
     .stack-bar {
       display: flex;
@@ -625,6 +733,140 @@
       opacity: 0.88;
     }
 
+    .daily-bar-stack {
+      width: 100%;
+      max-width: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      border-radius: 4px 4px 0 0;
+      overflow: hidden;
+      min-height: 4px;
+    }
+    .daily-bar-seg { width: 100%; }
+    .daily-bar-seg.ac { background: var(--accent); }
+    .daily-bar-seg.bat { background: var(--bar-bat); }
+
+    .daily-col.active .daily-lbl {
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .daily-col.clickable { cursor: pointer; }
+
+    .source-filter {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      gap: 2px;
+    }
+    .source-filter button {
+      border: none;
+      background: transparent;
+      padding: 4px 9px;
+      font-size: 12px;
+      color: var(--ink-muted);
+      border-radius: 5px;
+    }
+    .source-filter button:hover {
+      background: var(--surface);
+      color: var(--ink);
+    }
+    .source-filter button.active {
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    tr.clickable-row { cursor: pointer; }
+    tr.active-row { background: var(--accent-soft); }
+    tr.active-row:hover { background: var(--accent-soft); }
+
+    tfoot td {
+      font-weight: 600;
+      background: var(--surface-subtle);
+      border-top: 1px solid var(--border-strong);
+      border-bottom: none;
+    }
+
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .summary-tile {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .summary-tile .st-label {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 2px;
+    }
+    .summary-tile .st-val {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .summary-tile .st-sub {
+      font-size: 11.5px;
+      color: var(--ink-soft);
+      margin-top: 2px;
+    }
+    .equation-note {
+      font-size: 12px;
+      color: var(--ink-muted);
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px dashed var(--border-strong);
+      margin-bottom: 12px;
+    }
+    .equation-note strong { color: var(--ink); }
+    .hourly-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+      height: 110px;
+      padding: 8px 4px 0;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .hourly-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      min-width: 24px;
+      flex: 1;
+      height: 100%;
+      gap: 4px;
+    }
+    .muted-val { color: var(--ink-soft); }
+    .bar-legend-inline {
+      display: inline-flex;
+      gap: 12px;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-top: 8px;
+    }
+    .bar-legend-inline span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    @media (max-width: 680px) {
+      .summary-strip { grid-template-columns: 1fr; }
+    }
+
     .daily-lbl {
       font-size: 10.5px;
       color: var(--ink-soft);
@@ -699,6 +941,18 @@
 
     <!-- TAB 1: MONITOR LIVE -->
     <section class="panel active" id="panel-live" role="tabpanel">
+      <div class="day-bar" aria-label="Tanggal, hari, jam, dan zona waktu aktif">
+        <div class="day-bar-left">
+          <span class="day-title" id="live-day-date">Memuat tanggal…</span>
+          <span class="day-sub" id="live-day-boundary">Data hari ini terpisah dari kemarin (00:00–23:59)</span>
+        </div>
+        <div class="day-bar-right">
+          <span class="day-clock mono" id="live-clock">--:--:--</span>
+          <span class="status-pill mono" id="live-tz-pill">UTC--</span>
+          <button type="button" class="day-link" id="btn-open-time-settings" title="Atur masa simpan data, zona waktu, dan UTC">Retensi 90 hari · Atur</button>
+        </div>
+      </div>
+
       <div class="hero-grid">
         <div class="surface">
           <div class="section-head">
@@ -788,24 +1042,24 @@
 
       <div class="grid-4">
         <div class="kpi">
-          <div class="kpi-label">Energi Tercatat Hari Ini</div>
+          <div class="kpi-label">Energi Hari Ini <span class="date-tag" id="kpi-today-date"></span></div>
           <div class="kpi-val mono" id="kpi-today-kwh">0,000 kWh</div>
           <div class="kpi-note mono" id="kpi-today-wh">0,0 Wh · 00:00:00</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Biaya Hari Ini</div>
+          <div class="kpi-label">Biaya Hari Ini <span class="date-tag" id="kpi-today-cost-date"></span></div>
           <div class="kpi-val mono" id="kpi-today-rp">Rp 0</div>
           <div class="kpi-note mono" id="kpi-today-avg">Rata-rata -- W</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Total Tercatat (DB)</div>
-          <div class="kpi-val mono" id="kpi-all-kwh">0,000 kWh</div>
-          <div class="kpi-note mono" id="kpi-all-samples">0 sampel</div>
+          <div class="kpi-label">Kemarin <span class="date-tag" id="kpi-yest-date"></span></div>
+          <div class="kpi-val mono" id="kpi-yest-kwh">0,000 kWh</div>
+          <div class="kpi-note mono" id="kpi-yest-meta">Belum ada data</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Tarif PLN Aktif</div>
-          <div class="kpi-val mono" id="kpi-tariff">Rp 1.444,70</div>
-          <div class="kpi-note">per kWh (ubah di Setelan)</div>
+          <div class="kpi-label">Total Tercatat (DB)</div>
+          <div class="kpi-val mono" id="kpi-all-kwh">0,000 kWh</div>
+          <div class="kpi-note mono" id="kpi-all-samples">0 sampel · Retensi 90 hari</div>
         </div>
       </div>
 
@@ -929,24 +1183,43 @@
     <!-- TAB 3: RIWAYAT & SETELAN -->
     <section class="panel" id="panel-history" role="tabpanel">
       <div class="surface" style="margin-bottom:16px;">
-        <div class="section-head">
-          <h2 class="section-title">Riwayat Harian (30 Hari Terakhir)</h2>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a class="btn" href="/api/export.csv?days=90" download="wattku-history.csv">Ekspor CSV</a>
+        <div class="section-head" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="section-title" id="history-title">Riwayat Harian (90 Hari Terakhir)</h2>
+            <div class="section-meta" style="margin-top:2px;">Klik baris tanggal untuk melihat rincian per jam di bawah.</div>
+          </div>
+          <div class="history-controls">
+            <div class="source-filter" role="group" aria-label="Filter sumber energi">
+              <button type="button" data-source="all" class="active">Semua</button>
+              <button type="button" data-source="ac">AC (Ditagih)</button>
+              <button type="button" data-source="battery">Baterai</button>
+            </div>
+            <select id="history-days" aria-label="Rentang hari riwayat">
+              <option value="7">7 hari</option>
+              <option value="30">30 hari</option>
+              <option value="90" selected>90 hari</option>
+              <option value="retention" id="opt-history-retention">Sesuai retensi (90 hari)</option>
+            </select>
+            <a class="btn" id="btn-export-csv" href="/api/export.csv?days=90" download="wattku-history.csv">Ekspor CSV</a>
             <button id="btn-refresh-history" type="button">Muat Ulang</button>
           </div>
         </div>
         <div class="daily-bars" id="daily-bars" aria-label="Grafik energi harian"></div>
-        <div class="table-wrap" style="margin-top:14px;">
+        <div class="bar-legend-inline">
+          <span><i class="swatch" style="background:var(--accent)"></i>AC (Ditagih PLN)</span>
+          <span><i class="swatch" style="background:var(--bar-bat)"></i>Baterai (Rp 0)</span>
+        </div>
+        <div class="table-wrap" style="margin-top:12px;">
           <table>
             <thead>
               <tr>
-                <th>Tanggal</th>
+                <th>Hari &amp; Tanggal</th>
                 <th class="num">Durasi (jam)</th>
                 <th class="num">Rata-rata (W)</th>
                 <th class="num">Puncak (W)</th>
-                <th class="num">CPU Pkg (W)</th>
-                <th class="num">Energi (kWh)</th>
+                <th class="num">Energi AC (kWh)</th>
+                <th class="num">Baterai (kWh)</th>
+                <th class="num">Total (kWh)</th>
                 <th class="num">Biaya (Rp)</th>
               </tr>
             </thead>
@@ -955,10 +1228,52 @@
         </div>
       </div>
 
+      <div class="surface" id="hourly-surface" style="margin-bottom:16px;">
+        <div class="section-head" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="section-title" id="hourly-title">Rincian Per Jam</h2>
+            <div class="section-meta" id="hourly-subtitle">Memuat data per jam…</div>
+          </div>
+          <div class="history-controls">
+            <select id="hourly-date" aria-label="Pilih tanggal rincian per jam"></select>
+            <div class="source-filter" role="group" aria-label="Filter sumber energi per jam">
+              <button type="button" data-source="all" class="active">Semua</button>
+              <button type="button" data-source="ac">AC (Ditagih)</button>
+              <button type="button" data-source="battery">Baterai</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="summary-strip" id="hourly-summary"></div>
+        <div class="equation-note mono" id="hourly-equation"></div>
+        <div class="hourly-bars" id="hourly-bars" aria-label="Grafik energi per jam"></div>
+        <div class="bar-legend-inline">
+          <span><i class="swatch" style="background:var(--accent)"></i>AC (Ditagih PLN)</span>
+          <span><i class="swatch" style="background:var(--bar-bat)"></i>Baterai (Rp 0)</span>
+        </div>
+        <div class="table-wrap" style="margin-top:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Jam</th>
+                <th class="num">Durasi (mnt)</th>
+                <th class="num">Rata-rata (W)</th>
+                <th class="num">Energi AC (Wh)</th>
+                <th class="num">Baterai (Wh)</th>
+                <th class="num">Total (Wh)</th>
+                <th class="num">Biaya AC (Rp)</th>
+              </tr>
+            </thead>
+            <tbody id="hourly-body"></tbody>
+            <tfoot id="hourly-foot"></tfoot>
+          </table>
+        </div>
+      </div>
+
       <div class="grid-2">
         <div class="surface">
           <div class="section-head">
-            <h2 class="section-title">Setelan Sensor &amp; Tarif Default</h2>
+            <h2 class="section-title">Setelan Sensor, Waktu &amp; Penyimpanan</h2>
           </div>
           <form id="settings-form">
             <div class="field">
@@ -986,10 +1301,27 @@
                 <label for="set-dmax"><span>Layar maks (W)</span></label>
                 <input id="set-dmax" type="number" step="0.1" min="0" max="30" required>
               </div>
+              <div class="field">
+                <label for="set-interval"><span>Interval simpan SQLite (detik)</span></label>
+                <input id="set-interval" type="number" step="1" min="1" max="60" required>
+              </div>
+              <div class="field">
+                <label for="set-retention"><span>Masa simpan data (hari)</span></label>
+                <input id="set-retention" type="number" step="1" min="7" max="3650" required>
+                <div class="field-hint">Default 90 hari (7–3.650). Data lebih lama dibersihkan otomatis tiap jam.</div>
+              </div>
             </div>
             <div class="field">
-              <label for="set-interval"><span>Interval simpan SQLite (detik)</span></label>
-              <input id="set-interval" type="number" step="1" min="1" max="60" required>
+              <label for="set-tz"><span>Zona waktu / UTC (batas pergantian hari 00:00)</span></label>
+              <select id="set-tz"></select>
+            </div>
+            <div class="field" id="set-utc-offset-wrap" style="display:none;">
+              <label for="set-utc-offset"><span>Offset UTC manual (jam, −12 s.d. +14)</span></label>
+              <input id="set-utc-offset" type="number" step="0.5" min="-12" max="14" value="7">
+              <div class="field-hint">Contoh: 7 untuk UTC+07:00, 8 untuk UTC+08:00, 5.5 untuk UTC+05:30, 0 untuk UTC.</div>
+            </div>
+            <div class="tz-preview" id="tz-preview">
+              Pratinjau waktu: <strong>Memuat…</strong>
             </div>
             <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
               <button class="primary" type="submit">Simpan Setelan</button>
@@ -1000,11 +1332,16 @@
 
         <div class="surface">
           <div class="section-head">
-            <h2 class="section-title">Informasi Penyimpanan &amp; Sensor</h2>
+            <h2 class="section-title">Informasi Penyimpanan &amp; Waktu</h2>
           </div>
           <div class="kv-list" style="gap:9px 12px;">
             <span class="kv-k">Perangkat</span><span class="kv-v" id="info-model">--</span>
             <span class="kv-k">Prosesor</span><span class="kv-v" id="info-cpu">--</span>
+            <span class="kv-k">Tarif PLN aktif</span><span class="kv-v mono" id="info-tariff">--</span>
+            <span class="kv-k">Zona waktu &amp; UTC</span><span class="kv-v mono" id="info-tz">--</span>
+            <span class="kv-k">Hari &amp; tanggal aktif</span><span class="kv-v" id="info-today">--</span>
+            <span class="kv-k">Masa simpan data</span><span class="kv-v mono" id="info-retention">-- hari</span>
+            <span class="kv-k">Hari terekam / tertua</span><span class="kv-v mono" id="info-oldest">--</span>
             <span class="kv-k">Lokasi database</span><span class="kv-v mono" style="font-size:11.5px; word-break:break-all;" id="info-db">--</span>
             <span class="kv-k">Ukuran database</span><span class="kv-v mono" id="info-db-size">-- KB</span>
             <span class="kv-k">Total durasi terekam</span><span class="kv-v mono" id="info-all-hr">-- jam</span>
@@ -1042,22 +1379,128 @@
       const pad = (v) => String(v).padStart(2, "0");
       return `${pad(h)}:${pad(m)}:${pad(s)}`;
     };
-    const localDateKey = (d = new Date()) => {
-      const pad = (v) => String(v).padStart(2, "0");
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const ID_DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+    const ID_DAYS_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+    const ID_MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+    const ID_MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+    const pad2 = (v) => String(v).padStart(2, "0");
+
+    function formatUtcOffset(offsetMinutes) {
+      const m = Math.round(Number(offsetMinutes) || 0);
+      const sign = m >= 0 ? "+" : "-";
+      const abs = Math.abs(m);
+      return `UTC${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+    }
+
+    function formatShiftedTime(epochMs, offsetMinutes) {
+      const d = new Date(epochMs + offsetMinutes * 60000);
+      const dayName = ID_DAYS[d.getUTCDay()];
+      const dayShort = ID_DAYS_SHORT[d.getUTCDay()];
+      const monthName = ID_MONTHS[d.getUTCMonth()];
+      const monthShort = ID_MONTHS_SHORT[d.getUTCMonth()];
+      const dd = d.getUTCDate();
+      const yyyy = d.getUTCFullYear();
+      const key = `${yyyy}-${pad2(d.getUTCMonth() + 1)}-${pad2(dd)}`;
+      return {
+        key,
+        dayName,
+        dayShort,
+        dateFull: `${dayName}, ${dd} ${monthName} ${yyyy}`,
+        dateShort: `${dd} ${monthShort} ${yyyy}`,
+        timeStr: `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`,
+      };
+    }
+
+    const clockState = {
+      offsetMinutes: 420,
+      abbr: "WIB",
+      offsetStr: "UTC+07:00",
+      tzLabel: "WIB (UTC+07:00)",
+      serverSkewMs: 0,
+      dateKey: "",
     };
+
+    function syncClockState(timeInfo) {
+      if (!timeInfo) return;
+      clockState.offsetMinutes = Number(timeInfo.offset_minutes ?? 420);
+      clockState.abbr = timeInfo.abbr || "WIB";
+      clockState.offsetStr = timeInfo.offset_str || formatUtcOffset(clockState.offsetMinutes);
+      clockState.tzLabel = timeInfo.tz_label || clockState.offsetStr;
+      if (typeof timeInfo.ts === "number") {
+        clockState.serverSkewMs = (timeInfo.ts * 1000) - Date.now();
+      }
+      clockState.dateKey = timeInfo.date_key || clockState.dateKey;
+      renderActiveClock();
+    }
+
+    function activeDateKey() {
+      const info = formatShiftedTime(Date.now() + clockState.serverSkewMs, clockState.offsetMinutes);
+      return info.key;
+    }
+
+    function renderActiveClock() {
+      const nowMs = Date.now() + clockState.serverSkewMs;
+      const cur = formatShiftedTime(nowMs, clockState.offsetMinutes);
+      const prevKey = clockState.dateKey;
+      clockState.dateKey = cur.key;
+      const elDate = $("live-day-date");
+      if (elDate) elDate.textContent = cur.dateFull;
+      const elClock = $("live-clock");
+      if (elClock) elClock.textContent = cur.timeStr;
+      const elTz = $("live-tz-pill");
+      if (elTz) elTz.textContent = clockState.tzLabel;
+      const elInfoToday = $("info-today");
+      if (elInfoToday) elInfoToday.textContent = `${cur.dateFull} · ${cur.timeStr}`;
+      renderTzPreview();
+      if (prevKey && prevKey !== cur.key) {
+        todayTimer.baseSec = 0;
+        todayTimer.baseWh = 0;
+        todayTimer.lastDateKey = cur.key;
+        todayTimer.syncedAtMs = performance.now();
+        renderTodayDuration();
+        if (typeof pollLiveRef === "function") pollLiveRef();
+      }
+    }
+
+    function getPreviewOffsetMinutes() {
+      const sel = $("set-tz");
+      if (!sel || !sel.value) return clockState.offsetMinutes;
+      if (sel.value === "custom") {
+        const hrs = Number($("set-utc-offset").value);
+        return Number.isFinite(hrs) ? Math.max(-720, Math.min(840, Math.round(hrs * 60))) : clockState.offsetMinutes;
+      }
+      if (sel.value === "system") {
+        return -new Date().getTimezoneOffset();
+      }
+      const preset = state.timezones.find((t) => t.id === sel.value);
+      if (preset && preset.offset_minutes != null) return preset.offset_minutes;
+      return clockState.offsetMinutes;
+    }
+
+    function renderTzPreview() {
+      const el = $("tz-preview");
+      if (!el) return;
+      const offsetMin = getPreviewOffsetMinutes();
+      const offStr = formatUtcOffset(offsetMin);
+      const info = formatShiftedTime(Date.now() + clockState.serverSkewMs, offsetMin);
+      el.innerHTML = `Pratinjau batas hari: <strong>${info.dateFull}</strong> · <span class="mono">${info.timeStr} (${offStr})</span>`;
+    }
+
+    let pollLiveRef = null;
 
     const todayTimer = {
       baseSec: 0,
       baseWh: 0,
       syncedAtMs: 0,
       active: false,
-      lastDateKey: localDateKey(),
+      lastDateKey: "",
     };
 
     function getDisplayedTodaySec() {
       let sec = todayTimer.baseSec;
-      if (todayTimer.active && todayTimer.syncedAtMs > 0 && localDateKey() === todayTimer.lastDateKey) {
+      const curKey = activeDateKey();
+      if (todayTimer.active && todayTimer.syncedAtMs > 0 && curKey === todayTimer.lastDateKey) {
         const elapsed = Math.min(5, Math.max(0, (performance.now() - todayTimer.syncedAtMs) / 1000));
         sec += elapsed;
       }
@@ -1071,7 +1514,7 @@
     function syncTodayTimer(t, fallbackActive) {
       const incomingSec = Number(t.today_duration_sec ?? ((Number(t.today_hours) || 0) * 3600));
       const active = typeof t.live_ticking === "boolean" ? t.live_ticking : Boolean(fallbackActive);
-      const dateKey = localDateKey();
+      const dateKey = t.today_date || activeDateKey();
       const currentDisplayed = getDisplayedTodaySec();
       const isReset = incomingSec < todayTimer.baseSec - 5 || dateKey !== todayTimer.lastDateKey;
       if (!isReset && active && todayTimer.active && incomingSec < currentDisplayed && (currentDisplayed - incomingSec) < 2) {
@@ -1089,9 +1532,14 @@
     let state = {
       config: null,
       tariffs: [],
+      timezones: [],
       presets: [],
       latest: null,
       series: [],
+      daily: [],
+      selectedHourlyDate: "",
+      hourlyData: null,
+      sourceFilter: "all",
       loggingEnabled: true,
     };
 
@@ -1120,16 +1568,81 @@
       renderChart(state.series);
     });
 
+    function switchTab(target) {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === target)));
+      document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "panel-" + target));
+      if (target === "history") loadHistory();
+      if (target === "live") renderChart(state.series);
+    }
+
     // Tabs
     document.querySelectorAll(".tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.tab;
-        document.querySelectorAll(".tab-btn").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
-        document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "panel-" + target));
-        if (target === "history") loadHistory();
-        if (target === "live") renderChart(state.series);
-      });
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
+    $("btn-open-time-settings").addEventListener("click", () => {
+      switchTab("history");
+      setTimeout(() => {
+        const el = $("set-retention");
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.focus({ preventScroll: true });
+        }
+      }, 60);
+    });
+
+    function getSelectedHistoryDays() {
+      const sel = $("history-days");
+      const retDays = state.config ? Number(state.config.retention_days || 90) : 90;
+      if (!sel || sel.value === "retention") return Math.max(1, retDays);
+      return Math.max(1, Number(sel.value) || 90);
+    }
+
+    function updateRetentionUI(retDays) {
+      const d = Math.max(7, Math.min(3650, Number(retDays) || 90));
+      $("btn-open-time-settings").textContent = `Retensi ${d} hari · Atur`;
+      $("opt-history-retention").textContent = `Sesuai retensi (${d} hari)`;
+      $("info-retention").textContent = `${d} hari`;
+      const activeDays = getSelectedHistoryDays();
+      $("history-title").textContent = `Riwayat Harian (${activeDays} Hari Terakhir)`;
+      $("btn-export-csv").href = `/api/export.csv?days=${activeDays}`;
+    }
+
+    function renderTotalsUI(t, fallbackActive) {
+      if (!t) return;
+      const retDays = Number(t.retention_days ?? (state.config ? state.config.retention_days : 90));
+      if (t.today_date_short) {
+        $("kpi-today-date").textContent = `(${t.today_date_short})`;
+        $("kpi-today-cost-date").textContent = `(${t.today_date_short})`;
+      }
+      if (t.yesterday_date_short) {
+        $("kpi-yest-date").textContent = `(${t.yesterday_date_short})`;
+      }
+      $("kpi-today-kwh").textContent = `${fmtNum(t.today_kwh, 3)} kWh`;
+      syncTodayTimer(t, fallbackActive);
+      $("kpi-today-rp").textContent = fmtRp(t.today_rp);
+      $("kpi-today-avg").textContent = `Rata-rata ${fmtNum(t.today_avg_wall_w, 1)} W`;
+
+      const ySamples = Number(t.yesterday_samples || 0);
+      $("kpi-yest-kwh").textContent = `${fmtNum(t.yesterday_kwh || 0, 3)} kWh`;
+      $("kpi-yest-meta").textContent = ySamples > 0
+        ? `${fmtRp(t.yesterday_rp || 0)} · ${fmtNum(t.yesterday_hours || 0, 2)} jam`
+        : "Belum ada data";
+
+      $("kpi-all-kwh").textContent = `${fmtNum(t.all_kwh, 3)} kWh`;
+      $("kpi-all-samples").textContent = `${t.total_samples.toLocaleString("id-ID")} sampel · Retensi ${retDays} hari`;
+
+      $("info-tz").textContent = t.tz_label || clockState.tzLabel;
+      $("info-retention").textContent = `${retDays} hari`;
+      const daysRec = Number(t.days_recorded || 0);
+      $("info-oldest").textContent = t.oldest_date_label
+        ? `${daysRec} hari (sejak ${t.oldest_date_label})`
+        : "Belum ada data";
+      $("info-db").textContent = t.db_path;
+      $("info-db-size").textContent = `${fmtNum(t.db_size_kb, 1)} KB`;
+      $("info-all-hr").textContent = `${fmtNum(t.all_hours, 2)} jam`;
+      $("info-all-rp").textContent = fmtRp(t.all_rp);
+      updateRetentionUI(retDays);
+    }
 
     function renderLive(data) {
       const s = data.sample;
@@ -1138,6 +1651,7 @@
       if (Array.isArray(data.series)) state.series = data.series;
       if (data.config) state.config = data.config;
       if (typeof data.logging_enabled === "boolean") state.loggingEnabled = data.logging_enabled;
+      if (data.time_info) syncClockState(data.time_info);
 
       $("wall-w").textContent = fmtNum(s.wall_w, 1);
       $("hero-eff").textContent = s.source_mode === "battery"
@@ -1194,19 +1708,9 @@
 
       // Totals
       if (data.totals) {
-        const t = data.totals;
-        $("kpi-today-kwh").textContent = `${fmtNum(t.today_kwh, 3)} kWh`;
-        syncTodayTimer(t, state.loggingEnabled);
-        $("kpi-today-rp").textContent = fmtRp(t.today_rp);
-        $("kpi-today-avg").textContent = `Rata-rata ${fmtNum(t.today_avg_wall_w, 1)} W`;
-        $("kpi-all-kwh").textContent = `${fmtNum(t.all_kwh, 3)} kWh`;
-        $("kpi-all-samples").textContent = `${t.total_samples.toLocaleString("id-ID")} sampel`;
-        $("info-db").textContent = t.db_path;
-        $("info-db-size").textContent = `${fmtNum(t.db_size_kb, 1)} KB`;
-        $("info-all-hr").textContent = `${fmtNum(t.all_hours, 2)} jam`;
-        $("info-all-rp").textContent = fmtRp(t.all_rp);
+        renderTotalsUI(data.totals, state.loggingEnabled);
       }
-      $("kpi-tariff").textContent = fmtTariff(s.tariff_rp_per_kwh);
+      $("info-tariff").textContent = `${fmtTariff(s.tariff_rp_per_kwh)} / kWh`;
 
       renderChart(state.series);
     }
@@ -1245,8 +1749,11 @@
       const areaD = `M ${padL},${padT + plotH} L ${wallPts.join(" L ")} L ${x(walls.length - 1).toFixed(1)},${padT + plotH} Z`;
       const avgY = y(avgWall).toFixed(1);
 
-      const firstTime = new Date(series[0].ts * 1000).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      const lastTime = new Date(series[series.length - 1].ts * 1000).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const firstInfo = formatShiftedTime(series[0].ts * 1000, clockState.offsetMinutes);
+      const lastInfo = formatShiftedTime(series[series.length - 1].ts * 1000, clockState.offsetMinutes);
+      const crossesDay = firstInfo.key !== lastInfo.key;
+      const firstLabel = crossesDay ? `${firstInfo.dateShort} ${firstInfo.timeStr}` : firstInfo.timeStr;
+      const lastLabel = crossesDay ? `${lastInfo.dateShort} ${lastInfo.timeStr}` : `${lastInfo.timeStr} (${clockState.abbr})`;
 
       svg.innerHTML = `
         ${grid}
@@ -1254,8 +1761,8 @@
         <path d="${areaD}" fill="var(--chart-area)"/>
         <polyline points="${pkgPts.join(" ")}" fill="none" stroke="var(--chart-cpu)" stroke-width="1.6" stroke-linejoin="round" opacity="0.85"/>
         <polyline points="${wallPts.join(" ")}" fill="none" stroke="var(--chart-line)" stroke-width="2.2" stroke-linejoin="round"/>
-        <text x="${padL}" y="${H - 6}" font-size="11" fill="var(--ink-soft)" font-family="var(--mono)">${firstTime}</text>
-        <text x="${W - padR}" y="${H - 6}" text-anchor="end" font-size="11" fill="var(--ink-soft)" font-family="var(--mono)">${lastTime}</text>
+        <text x="${padL}" y="${H - 6}" font-size="11" fill="var(--ink-soft)" font-family="var(--mono)">${firstLabel}</text>
+        <text x="${W - padR}" y="${H - 6}" text-anchor="end" font-size="11" fill="var(--ink-soft)" font-family="var(--mono)">${lastLabel}</text>
       `;
     }
 
@@ -1360,45 +1867,248 @@
       });
     }
 
-    function renderHistory(daily) {
-      const bars = $("daily-bars");
-      const body = $("history-body");
+    function setSourceFilter(mode) {
+      state.sourceFilter = mode;
+      document.querySelectorAll(".source-filter button").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.source === mode);
+      });
+      renderHistory(state.daily);
+      if (state.hourlyData) renderHourly(state.hourlyData);
+    }
+
+    document.querySelectorAll(".source-filter button").forEach((btn) => {
+      btn.addEventListener("click", () => setSourceFilter(btn.dataset.source));
+    });
+
+    function syncHourlyDateSelect(daily) {
+      const sel = $("hourly-date");
+      if (!sel) return;
       if (!daily || daily.length === 0) {
-        bars.innerHTML = `<div style="color:var(--ink-soft); font-size:12.5px; padding-bottom:12px;">Belum ada data harian tersimpan.</div>`;
-        body.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--ink-soft);">Belum ada riwayat. Biarkan WattKu berjalan beberapa menit.</td></tr>`;
+        sel.innerHTML = `<option value="">Belum ada tanggal</option>`;
         return;
       }
-      const asc = [...daily].reverse();
-      const maxWh = Math.max(0.05, ...asc.map((d) => d.total_wh));
+      const prev = state.selectedHourlyDate;
+      const validPrev = daily.some((d) => d.day === prev);
+      const todayRow = daily.find((d) => d.is_today);
+      state.selectedHourlyDate = validPrev ? prev : (todayRow ? todayRow.day : daily[0].day);
+      sel.innerHTML = daily.map((d) => {
+        const tag = d.is_today ? " (Hari Ini)" : (d.is_yesterday ? " (Kemarin)" : "");
+        return `<option value="${d.day}">${d.day_label || d.day}${tag}</option>`;
+      }).join("");
+      sel.value = state.selectedHourlyDate;
+    }
+
+    function renderHistory(daily) {
+      state.daily = Array.isArray(daily) ? daily : [];
+      syncHourlyDateSelect(state.daily);
+      const bars = $("daily-bars");
+      const body = $("history-body");
+      const mode = state.sourceFilter || "all";
+      if (state.daily.length === 0) {
+        bars.innerHTML = `<div style="color:var(--ink-soft); font-size:12.5px; padding-bottom:12px;">Belum ada data harian tersimpan.</div>`;
+        body.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--ink-soft);">Belum ada riwayat. Biarkan WattKu berjalan beberapa menit.</td></tr>`;
+        return;
+      }
+      const asc = [...state.daily].reverse();
+      const getWh = (d) => {
+        if (mode === "ac") return Number(d.ac_wh ?? d.total_wh) || 0;
+        if (mode === "battery") return Number(d.bat_wh) || 0;
+        return Number(d.total_wh) || 0;
+      };
+      const maxWh = Math.max(0.05, ...asc.map(getWh));
       bars.innerHTML = asc.map((d) => {
-        const pct = Math.max(3, (d.total_wh / maxWh) * 100);
+        const acWh = Number(d.ac_wh ?? d.total_wh) || 0;
+        const batWh = Number(d.bat_wh) || 0;
+        const shownWh = getWh(d);
+        const totalPct = Math.max(shownWh > 0 ? 4 : 2, (shownWh / maxWh) * 100);
+        const acShare = mode === "battery" ? 0 : (mode === "ac" ? 100 : (shownWh > 0 ? (acWh / shownWh) * 100 : 0));
+        const batShare = mode === "ac" ? 0 : (mode === "battery" ? 100 : (shownWh > 0 ? (batWh / shownWh) * 100 : 0));
+        const activeCls = d.day === state.selectedHourlyDate ? " active" : "";
+        const label = d.day_label || d.day;
+        const tip = `${label} — AC: ${fmtNum(acWh / 1000, 4)} kWh (${fmtRp(d.total_rp)}) · Baterai: ${fmtNum(batWh / 1000, 4)} kWh`;
         return `
-          <div class="daily-col" title="${d.day}: ${fmtNum(d.total_kwh, 3)} kWh (${fmtRp(d.total_rp)})">
-            <div class="daily-bar" style="height:${pct.toFixed(1)}%"></div>
+          <div class="daily-col clickable${activeCls}" data-day="${d.day}" title="${tip}">
+            <div class="daily-bar-stack" style="height:${totalPct.toFixed(1)}%">
+              ${batShare > 0 ? `<div class="daily-bar-seg bat" style="height:${batShare.toFixed(1)}%"></div>` : ""}
+              ${acShare > 0 ? `<div class="daily-bar-seg ac" style="height:${acShare.toFixed(1)}%"></div>` : ""}
+            </div>
             <span class="daily-lbl">${d.day.slice(5)}</span>
           </div>`;
       }).join("");
 
-      body.innerHTML = daily.map((d) => `
-        <tr>
-          <td class="mono">${d.day}</td>
-          <td class="num mono">${fmtNum(d.duration_hours, 2)}</td>
+      body.innerHTML = state.daily.map((d) => {
+        const badge = d.is_today
+          ? ` <span class="day-badge today">Hari Ini</span>`
+          : (d.is_yesterday ? ` <span class="day-badge yesterday">Kemarin</span>` : "");
+        const acKwh = Number(d.ac_kwh ?? d.total_kwh) || 0;
+        const batKwh = Number(d.bat_kwh) || 0;
+        const rowDur = mode === "ac" ? Number(d.ac_hours ?? d.duration_hours) : (mode === "battery" ? Number(d.bat_hours ?? 0) : Number(d.duration_hours));
+        const activeRow = d.day === state.selectedHourlyDate ? " active-row" : "";
+        const acCls = mode === "battery" ? " muted-val" : "";
+        const batCls = mode === "ac" ? " muted-val" : "";
+        return `
+        <tr class="clickable-row${activeRow}" data-day="${d.day}">
+          <td><span class="mono">${d.day}</span> <span style="color:var(--ink-soft); font-size:11.5px;">${d.day_short || ""}</span>${badge}</td>
+          <td class="num mono">${fmtNum(rowDur, 2)}</td>
           <td class="num mono">${fmtNum(d.avg_wall_w, 1)}</td>
           <td class="num mono">${fmtNum(d.max_wall_w, 1)}</td>
-          <td class="num mono">${fmtNum(d.avg_pkg_w, 1)}</td>
+          <td class="num mono${acCls}">${fmtNum(acKwh, 4)}</td>
+          <td class="num mono${batCls}">${fmtNum(batKwh, 4)}</td>
           <td class="num mono">${fmtNum(d.total_kwh, 4)}</td>
           <td class="num mono"><strong>${fmtRp(d.total_rp)}</strong></td>
-        </tr>`).join("");
+        </tr>`;
+      }).join("");
+
+      bars.querySelectorAll("[data-day]").forEach((el) => {
+        el.addEventListener("click", () => selectHourlyDate(el.dataset.day));
+      });
+      body.querySelectorAll("tr[data-day]").forEach((el) => {
+        el.addEventListener("click", () => selectHourlyDate(el.dataset.day));
+      });
     }
 
-    async function loadHistory() {
-      const res = await fetch("/api/history?days=30");
+    function renderHourly(data) {
+      state.hourlyData = data;
+      const mode = state.sourceFilter || "all";
+      const s = data.summary || {};
+      const hours = Array.isArray(data.hours) ? data.hours : [];
+      const tag = data.is_today ? "Hari Ini" : (data.is_yesterday ? "Kemarin" : "");
+      $("hourly-title").textContent = `Rincian Per Jam — ${data.day_label || data.date}${tag ? ` (${tag})` : ""}`;
+      $("hourly-subtitle").textContent = `${(s.samples || 0).toLocaleString("id-ID")} sampel · ${fmtNum(s.duration_hours || 0, 2)} jam · ${data.tz_label || clockState.tzLabel}`;
+
+      $("hourly-summary").innerHTML = `
+        <div class="summary-tile">
+          <div class="st-label"><span class="swatch" style="background:var(--accent)"></span>AC Idle (Colokan / Long Life)</div>
+          <div class="st-val mono">${fmtNum(s.ac_idle_wh || 0, 2)} Wh</div>
+          <div class="st-sub mono">${fmtNum(s.ac_idle_min || 0, 1)} mnt · ${fmtRpExact(s.ac_idle_rp || 0)}</div>
+        </div>
+        <div class="summary-tile">
+          <div class="st-label"><span class="swatch" style="background:var(--bar-uncore)"></span>Charging (Isi Baterai)</div>
+          <div class="st-val mono">${fmtNum(s.charging_wh || 0, 2)} Wh</div>
+          <div class="st-sub mono">${fmtNum(s.charging_min || 0, 1)} mnt · ${fmtRpExact(s.charging_rp || 0)}</div>
+        </div>
+        <div class="summary-tile">
+          <div class="st-label"><span class="swatch" style="background:var(--bar-bat)"></span>Mode Baterai (Rp 0)</div>
+          <div class="st-val mono">${fmtNum(s.bat_wh || 0, 2)} Wh</div>
+          <div class="st-sub mono">${fmtNum(s.bat_min || 0, 1)} mnt · Tidak ditagih AC</div>
+        </div>`;
+
+      $("hourly-equation").innerHTML =
+        `Rumus biaya tanggal ini: AC (<strong>${fmtNum(s.ac_wh || 0, 2)} Wh</strong> ÷ 1.000) × Tarif efektif (<strong>${fmtTariff(s.effective_tariff_rp || 0)}/kWh</strong>) = <strong>${fmtRpExact(s.total_rp || 0)}</strong> (dibulatkan ${fmtRp(s.total_rp || 0)}).`;
+
+      const barsEl = $("hourly-bars");
+      const bodyEl = $("hourly-body");
+      const footEl = $("hourly-foot");
+
+      const visibleHours = hours.filter((h) => {
+        if (mode === "ac") return (h.ac_min || 0) > 0 || (h.ac_wh || 0) > 0;
+        if (mode === "battery") return (h.bat_min || 0) > 0 || (h.bat_wh || 0) > 0;
+        return true;
+      });
+
+      if (visibleHours.length === 0) {
+        barsEl.innerHTML = `<div style="color:var(--ink-soft); font-size:12.5px; padding-bottom:10px;">Tidak ada data untuk filter ini pada tanggal tersebut.</div>`;
+        bodyEl.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--ink-soft);">Tidak ada sampel yang cocok dengan filter aktif.</td></tr>`;
+        footEl.innerHTML = "";
+        return;
+      }
+
+      const getHWh = (h) => mode === "ac" ? (h.ac_wh || 0) : (mode === "battery" ? (h.bat_wh || 0) : (h.total_wh || 0));
+      const maxH = Math.max(1, ...visibleHours.map(getHWh));
+      barsEl.innerHTML = visibleHours.map((h) => {
+        const shown = getHWh(h);
+        const pct = Math.max(shown > 0 ? 5 : 2, (shown / maxH) * 100);
+        const acShare = mode === "battery" ? 0 : (mode === "ac" ? 100 : (shown > 0 ? (h.ac_wh / shown) * 100 : 0));
+        const batShare = mode === "ac" ? 0 : (mode === "battery" ? 100 : (shown > 0 ? (h.bat_wh / shown) * 100 : 0));
+        return `
+          <div class="hourly-col" title="${h.label} — AC: ${fmtNum(h.ac_wh, 2)} Wh (${fmtRpExact(h.total_rp)}) · Baterai: ${fmtNum(h.bat_wh, 2)} Wh">
+            <div class="daily-bar-stack" style="height:${pct.toFixed(1)}%">
+              ${batShare > 0 ? `<div class="daily-bar-seg bat" style="height:${batShare.toFixed(1)}%"></div>` : ""}
+              ${acShare > 0 ? `<div class="daily-bar-seg ac" style="height:${acShare.toFixed(1)}%"></div>` : ""}
+            </div>
+            <span class="daily-lbl">${h.hour}</span>
+          </div>`;
+      }).join("");
+
+      const acCls = mode === "battery" ? " muted-val" : "";
+      const batCls = mode === "ac" ? " muted-val" : "";
+      bodyEl.innerHTML = visibleHours.map((h) => {
+        const dur = mode === "ac" ? h.ac_min : (mode === "battery" ? h.bat_min : h.duration_min);
+        return `
+          <tr>
+            <td class="mono">${h.label}</td>
+            <td class="num mono">${fmtNum(dur, 1)}</td>
+            <td class="num mono">${fmtNum(h.avg_wall_w, 1)}</td>
+            <td class="num mono${acCls}">${fmtNum(h.ac_wh, 2)}</td>
+            <td class="num mono${batCls}">${fmtNum(h.bat_wh, 2)}</td>
+            <td class="num mono">${fmtNum(h.total_wh, 2)}</td>
+            <td class="num mono"><strong>${fmtRpExact(h.total_rp)}</strong></td>
+          </tr>`;
+      }).join("");
+
+      const footDur = visibleHours.reduce((a, h) => a + (mode === "ac" ? h.ac_min : (mode === "battery" ? h.bat_min : h.duration_min)), 0);
+      const footAcWh = visibleHours.reduce((a, h) => a + (Number(h.ac_wh) || 0), 0);
+      const footBatWh = visibleHours.reduce((a, h) => a + (Number(h.bat_wh) || 0), 0);
+      const footTotWh = visibleHours.reduce((a, h) => a + (Number(h.total_wh) || 0), 0);
+      const footRp = visibleHours.reduce((a, h) => a + (Number(h.total_rp) || 0), 0);
+      const footAvgW = footDur > 0 ? ((mode === "ac" ? footAcWh : (mode === "battery" ? footBatWh : footTotWh)) / (footDur / 60)) : 0;
+      const footLbl = mode === "all"
+        ? `Total (${visibleHours.length} jam)`
+        : `Total (${visibleHours.length} jam · ${mode === "ac" ? "AC" : "Baterai"})`;
+      footEl.innerHTML = `
+        <tr>
+          <td>${footLbl}</td>
+          <td class="num mono">${fmtNum(footDur, 1)}</td>
+          <td class="num mono">${fmtNum(mode === "all" ? (s.avg_wall_w || footAvgW) : footAvgW, 1)}</td>
+          <td class="num mono${acCls}">${fmtNum(mode === "all" ? (s.ac_wh || footAcWh) : footAcWh, 2)}</td>
+          <td class="num mono${batCls}">${fmtNum(mode === "all" ? (s.bat_wh || footBatWh) : footBatWh, 2)}</td>
+          <td class="num mono">${fmtNum(mode === "all" ? (s.total_wh || footTotWh) : footTotWh, 2)}</td>
+          <td class="num mono">${fmtRpExact(mode === "all" ? (s.total_rp || footRp) : footRp)}</td>
+        </tr>`;
+    }
+
+    async function loadHourly(dateKey) {
+      const target = dateKey || state.selectedHourlyDate || activeDateKey();
+      if (!target) return;
+      const res = await fetch(`/api/hourly?date=${encodeURIComponent(target)}`);
       if (!res.ok) return;
       const data = await res.json();
-      renderHistory(data.daily);
+      if (data.time_info) syncClockState(data.time_info);
+      renderHourly(data);
     }
 
-    function populateSettings(cfg, tariffs) {
+    async function selectHourlyDate(dateKey) {
+      if (!dateKey) return;
+      state.selectedHourlyDate = dateKey;
+      const sel = $("hourly-date");
+      if (sel) sel.value = dateKey;
+      renderHistory(state.daily);
+      await loadHourly(dateKey);
+    }
+
+    $("hourly-date").addEventListener("change", (e) => {
+      selectHourlyDate(e.target.value);
+    });
+
+    async function loadHistory() {
+      const days = getSelectedHistoryDays();
+      updateRetentionUI(state.config ? state.config.retention_days : 90);
+      const res = await fetch(`/api/history?days=${days}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.time_info) syncClockState(data.time_info);
+      if (data.totals) renderTotalsUI(data.totals, state.loggingEnabled);
+      renderHistory(data.daily);
+      await loadHourly(state.selectedHourlyDate);
+    }
+
+    function syncUtcOffsetVisibility() {
+      const isCustom = $("set-tz").value === "custom";
+      $("set-utc-offset-wrap").style.display = isCustom ? "block" : "none";
+      renderTzPreview();
+    }
+
+    function populateSettings(cfg, tariffs, timezones) {
       const selCalc = $("calc-tariff-select");
       const selSet = $("set-tariff-id");
       const opts = tariffs.map((t) => `<option value="${t.id}">${t.label} — ${fmtTariff(t.rate)}</option>`).join("");
@@ -1415,7 +2125,25 @@
       $("set-dmin").value = cfg.display_min_w;
       $("set-dmax").value = cfg.display_max_w;
       $("set-interval").value = cfg.log_interval_sec;
+      $("set-retention").value = cfg.retention_days || 90;
+
+      const selTz = $("set-tz");
+      selTz.innerHTML = (timezones || []).map((t) => `<option value="${t.id}">${t.label}</option>`).join("");
+      selTz.value = cfg.timezone || "Asia/Jakarta";
+      $("set-utc-offset").value = Number((cfg.utc_offset_minutes ?? 420) / 60);
+      syncUtcOffsetVisibility();
+      updateRetentionUI(cfg.retention_days || 90);
     }
+
+    $("set-tz").addEventListener("change", () => {
+      const preset = state.timezones.find((t) => t.id === $("set-tz").value);
+      if (preset && preset.offset_minutes != null) {
+        $("set-utc-offset").value = preset.offset_minutes / 60;
+      }
+      syncUtcOffsetVisibility();
+    });
+    $("set-utc-offset").addEventListener("input", renderTzPreview);
+    $("history-days").addEventListener("change", loadHistory);
 
     $("set-tariff-id").addEventListener("change", (e) => {
       const t = state.tariffs.find((x) => x.id === e.target.value);
@@ -1435,6 +2163,13 @@
         toast("Tarif per kWh tidak valid.");
         return;
       }
+      const retention = Math.round(Number($("set-retention").value));
+      if (!Number.isFinite(retention) || retention < 7 || retention > 3650) {
+        toast("Masa simpan harus antara 7 dan 3.650 hari.");
+        return;
+      }
+      const tzId = $("set-tz").value;
+      const customOffsetHrs = Number($("set-utc-offset").value);
       const match = state.tariffs.find((x) => x.id !== "custom" && Math.abs(x.rate - rate) < 0.005);
       const tariffId = match ? match.id : "custom";
       const payload = {
@@ -1445,7 +2180,12 @@
         display_min_w: Number($("set-dmin").value),
         display_max_w: Number($("set-dmax").value),
         log_interval_sec: Number($("set-interval").value),
+        retention_days: retention,
+        timezone: tzId,
       };
+      if (tzId === "custom" && Number.isFinite(customOffsetHrs)) {
+        payload.utc_offset_minutes = Math.max(-720, Math.min(840, Math.round(customOffsetHrs * 60)));
+      }
       const res = await fetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1462,9 +2202,15 @@
         $("set-dmin").value = c.display_min_w;
         $("set-dmax").value = c.display_max_w;
         $("set-interval").value = c.log_interval_sec;
+        $("set-retention").value = c.retention_days;
+        $("set-tz").value = c.timezone;
+        $("set-utc-offset").value = Number((c.utc_offset_minutes ?? 420) / 60);
+        syncUtcOffsetVisibility();
+        if (data.time_info) syncClockState(data.time_info);
+        if (data.totals) renderTotalsUI(data.totals, state.loggingEnabled);
         $("calc-tariff-select").value = c.tariff_id;
         $("calc-tariff").value = c.tariff_rp_per_kwh;
-        $("kpi-tariff").textContent = fmtTariff(c.tariff_rp_per_kwh);
+        $("info-tariff").textContent = `${fmtTariff(c.tariff_rp_per_kwh)} / kWh`;
         if (state.latest) {
           state.latest.tariff_rp_per_kwh = c.tariff_rp_per_kwh;
           const isBillable = state.latest.source_mode !== "battery" && state.latest.ac_online;
@@ -1476,7 +2222,8 @@
           $("hero-proj-mo").textContent = `${fmtRp(projMo)}/bln`;
         }
         runCalcLocal();
-        toast(`Setelan disimpan (${fmtTariff(c.tariff_rp_per_kwh)}/kWh).`);
+        await loadHistory();
+        toast(`Setelan disimpan (${c.retention_days} hari · ${clockState.tzLabel}).`);
       } else {
         toast("Gagal menyimpan setelan.");
       }
@@ -1516,19 +2263,20 @@
       if (res.ok) {
         const data = await res.json();
         state.series = [];
+        state.daily = [];
+        state.hourlyData = null;
+        state.selectedHourlyDate = "";
         renderHistory([]);
         renderChart([]);
+        $("hourly-title").textContent = "Rincian Per Jam";
+        $("hourly-subtitle").textContent = "Belum ada data";
+        $("hourly-summary").innerHTML = "";
+        $("hourly-equation").textContent = "Belum ada sampel tersimpan.";
+        $("hourly-bars").innerHTML = "";
+        $("hourly-body").innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--ink-soft);">Belum ada riwayat.</td></tr>`;
+        $("hourly-foot").innerHTML = "";
         if (data.totals) {
-          const t = data.totals;
-          $("kpi-today-kwh").textContent = `${fmtNum(t.today_kwh, 3)} kWh`;
-          syncTodayTimer(t, state.loggingEnabled);
-          $("kpi-today-rp").textContent = fmtRp(t.today_rp);
-          $("kpi-today-avg").textContent = `Rata-rata ${fmtNum(t.today_avg_wall_w, 1)} W`;
-          $("kpi-all-kwh").textContent = `${fmtNum(t.all_kwh, 3)} kWh`;
-          $("kpi-all-samples").textContent = `${t.total_samples.toLocaleString("id-ID")} sampel`;
-          $("info-db-size").textContent = `${fmtNum(t.db_size_kb, 1)} KB`;
-          $("info-all-hr").textContent = `${fmtNum(t.all_hours, 2)} jam`;
-          $("info-all-rp").textContent = fmtRp(t.all_rp);
+          renderTotalsUI(data.totals, state.loggingEnabled);
         }
         toast("Riwayat berhasil dikosongkan.");
       }
@@ -1538,16 +2286,18 @@
       const res = await fetch("/api/bootstrap");
       const data = await res.json();
       state.tariffs = data.tariffs || [];
+      state.timezones = data.timezones || [];
       state.presets = data.presets || [];
       state.config = data.config;
       state.loggingEnabled = data.logging_enabled;
+      if (data.time_info) syncClockState(data.time_info);
 
       const sys = data.system || {};
       $("sys-subtitle").textContent = `${sys.model_display || "Linux Laptop"} · ${sys.cpu_model || ""}`;
       $("info-model").textContent = `${sys.model_display || "-"} (${sys.product || ""})`;
       $("info-cpu").textContent = `${sys.cpu_model || "-"} (${sys.cpu_count || "-"} thread)`;
 
-      populateSettings(data.config, state.tariffs);
+      populateSettings(data.config, state.tariffs, state.timezones);
 
       // Preset chips
       $("preset-chips").innerHTML = state.presets.map((p) =>
@@ -1571,11 +2321,15 @@
       bindCalcInputs();
       renderLive(data);
       renderHistory(data.daily);
+      if (state.selectedHourlyDate) loadHourly(state.selectedHourlyDate);
       runCalcLocal();
 
-      // Tick Energi Tercatat Hari Ini clock every 1s
+      // Tick Energi Tercatat Hari Ini & active clock every 1s
       setInterval(() => {
-        if (!document.hidden && todayTimer.active) renderTodayDuration();
+        if (!document.hidden) {
+          renderActiveClock();
+          if (todayTimer.active) renderTodayDuration();
+        }
       }, 1000);
 
       // Poll live updates every 2s
@@ -1586,6 +2340,7 @@
           if (r.ok) renderLive(await r.json());
         } catch (_) { /* ignore transient */ }
       };
+      pollLiveRef = pollLive;
       setInterval(pollLive, 2000);
       document.addEventListener("visibilitychange", () => {
         if (!document.hidden) pollLive();

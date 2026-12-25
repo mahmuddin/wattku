@@ -130,11 +130,18 @@ Nilai default dari `power_core.py`:
   "display_max_w": 4.5,
   "log_interval_sec": 5.0,
   "retention_days": 90,
-  "co2_kg_per_kwh": 0.85
+  "co2_kg_per_kwh": 0.85,
+  "timezone": "Asia/Jakarta",
+  "utc_offset_minutes": 420
 }
 ```
 
 Preset tarif PLN bawaan (`tariff_id`): `r1_450`, `r1_900_sub`, `r1_900_rtm`, `r1_1300`, `r1_2200`, `r2_3500`, `r3_6600`, dan `custom`.
+
+Preset zona waktu (`timezone`): `Asia/Jakarta` (WIB, UTC+07:00), `Asia/Makassar` (WITA, UTC+08:00), `Asia/Jayapura` (WIT, UTC+09:00), `UTC` (UTC+00:00), `system` (ikuti zona waktu sistem), dan `custom` (gunakan `utc_offset_minutes`, rentang `-720` s.d. `+840` menit).
+
+- `retention_days` mengatur masa simpan sampel SQLite (default `90`, rentang `7–3650` hari). Data yang lebih tua dibersihkan otomatis setiap jam.
+- `timezone` / `utc_offset_minutes` menentukan batas pergantian hari (`00:00–23:59`) untuk perhitungan **Hari Ini**, **Kemarin**, **Riwayat Harian**, dan ekspor CSV sehingga data kemarin tidak bercampur dengan hari ini.
 
 > Perubahan konfigurasi juga bisa dilakukan langsung dari Web Dashboard (disimpan melalui `POST /api/config`).
 
@@ -149,12 +156,13 @@ Server hanya mendengarkan di `127.0.0.1:8765`.
 | Endpoint | Keterangan |
 | --- | --- |
 | `/` | Web Dashboard (`static/index.html`) |
-| `/api/bootstrap` | Data awal lengkap (info sistem, tarif, preset, config, sampel, riwayat 30 hari, status logger) |
-| `/api/live` | Sampel daya real-time terbaru |
-| `/api/history?days=30` | Ringkasan harian & total (`days`: 1–365) |
+| `/api/bootstrap` | Data awal lengkap (info sistem, tarif, zona waktu, preset, config, `time_info`, sampel, riwayat sesuai `retention_days`, status logger) |
+| `/api/live` | Sampel daya real-time terbaru beserta `totals` (termasuk Hari Ini & Kemarin) dan `time_info` |
+| `/api/history?days=90` | Ringkasan harian & total termasuk rincian AC vs Baterai (`days`: 1–3650, default mengikuti `retention_days`) |
+| `/api/hourly?date=YYYY-MM-DD` | Rincian per jam untuk satu tanggal (AC Idle, Charging, Baterai, energi Wh, biaya Rp, dan ringkasan hari) |
 | `/api/samples?limit=120` | Daftar sampel terbaru dari SQLite (`limit`: 1–1000) |
-| `/api/config` | Konfigurasi aktif & daftar preset tarif PLN |
-| `/api/export.csv?days=90` | Unduh riwayat sebagai CSV (`days`: 1–3650) |
+| `/api/config` | Konfigurasi aktif, daftar preset tarif PLN, preset zona waktu, dan `time_info` |
+| `/api/export.csv?days=90` | Unduh riwayat sebagai CSV (`days`: 1–3650, default mengikuti `retention_days`) |
 
 ### `POST`
 

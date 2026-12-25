@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 from power_core import (
     MAX_INTEGRATION_DT_SEC,
     PLN_TARIFFS,
+    TIMEZONE_PRESETS,
     WORKLOAD_PRESETS,
     LoggerLock,
     PowerSample,
@@ -27,6 +28,7 @@ from power_core import (
     WattKuDB,
     calculate_cost,
     detect_system_info,
+    get_time_info,
     load_config,
     save_config,
 )
@@ -141,9 +143,11 @@ class AppState:
             except Exception as exc:
                 print(f"[wattku] sampler error: {exc}")
 
-    def get_totals_live(self) -> dict[str, Any]:
+    def get_totals_live(self, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        c = cfg if cfg is not None else load_config()
+        now = time.time()
         with self.lock:
-            totals = self.db.get_totals()
+            totals = self.db.get_totals(cfg=c)
             active = bool(self.logging_enabled and self.logger_lock.held)
             pending_dt = self.pending_dt
             pending_wh = self.pending_wh
@@ -155,7 +159,7 @@ class AppState:
         extra_wh = 0.0
         extra_rp = 0.0
         if active:
-            same_day = time.localtime(last_logged_ts)[:3] == time.localtime(time.time())[:3]
+            same_day = get_time_info(c, last_logged_ts)["date_key"] == get_time_info(c, now)["date_key"]
             if same_day:
                 extra_dt = pending_dt + in_flight_dt
                 extra_wh = pending_wh
@@ -182,6 +186,7 @@ class AppState:
         return totals
 
     def get_live_payload(self) -> dict[str, Any]:
+        cfg = load_config()
         with self.lock:
             latest_dict = self.latest.to_dict() if self.latest else None
             ring_list = list(self.ring)
@@ -189,9 +194,10 @@ class AppState:
         return {
             "sample": latest_dict,
             "series": ring_list[-120:],
-            "totals": self.get_totals_live(),
+            "totals": self.get_totals_live(cfg=cfg),
             "logging_enabled": logging_enabled,
-            "config": load_config(),
+            "config": cfg,
+            "time_info": get_time_info(cfg),
         }
 
     def stop(self) -> None:
@@ -276,6 +282,7 @@ def make_handler(state: AppState):
                 return
             if path == "/api/bootstrap":
                 cfg = load_config()
+                ret_days = max(1, min(3650, int(cfg.get("retention_days", 90))))
                 with state.lock:
                     latest_dict = state.latest.to_dict() if state.latest else None
                     series = list(state.ring)[-120:]
@@ -283,12 +290,14 @@ def make_handler(state: AppState):
                     {
                         "system": state.system_info,
                         "tariffs": PLN_TARIFFS,
+                        "timezones": TIMEZONE_PRESETS,
                         "presets": WORKLOAD_PRESETS,
                         "config": cfg,
+                        "time_info": get_time_info(cfg),
                         "sample": latest_dict,
                         "series": series,
-                        "totals": state.get_totals_live(),
-                        "daily": state.db.get_daily_summary(days=30),
+                        "totals": state.get_totals_live(cfg=cfg),
+                        "daily": state.db.get_daily_summary(days=ret_days, cfg=cfg),
                         "logging_enabled": state.logging_enabled,
                     }
                 )
@@ -297,24 +306,48 @@ def make_handler(state: AppState):
                 self._send_json(state.get_live_payload())
                 return
             if path == "/api/history":
-                days = self._parse_int_param(qs, "days", 30, 1, 365)
+                cfg = load_config()
+                default_days = max(1, min(3650, int(cfg.get("retention_days", 90))))
+                days = self._parse_int_param(qs, "days", default_days, 1, 3650)
                 self._send_json(
                     {
-                        "daily": state.db.get_daily_summary(days=days),
-                        "totals": state.db.get_totals(),
+                        "days": days,
+                        "daily": state.db.get_daily_summary(days=days, cfg=cfg),
+                        "totals": state.db.get_totals(cfg=cfg),
+                        "time_info": get_time_info(cfg),
                     }
                 )
+                return
+            if path == "/api/hourly":
+                cfg = load_config()
+                tinfo = get_time_info(cfg)
+                date_param = (qs.get("date") or [tinfo["date_key"]])[0].strip()
+                try:
+                    payload = state.db.get_hourly_breakdown(date_key=date_param, cfg=cfg)
+                except ValueError:
+                    self._send_json({"error": "invalid date format (YYYY-MM-DD)"}, status=400)
+                    return
+                payload["time_info"] = tinfo
+                self._send_json(payload)
                 return
             if path == "/api/samples":
                 limit = self._parse_int_param(qs, "limit", 120, 1, 1000)
                 self._send_json({"samples": state.db.get_recent_samples(limit=limit)})
                 return
             if path == "/api/config":
-                self._send_json({"config": load_config(), "tariffs": PLN_TARIFFS})
+                cfg = load_config()
+                self._send_json({
+                    "config": cfg,
+                    "tariffs": PLN_TARIFFS,
+                    "timezones": TIMEZONE_PRESETS,
+                    "time_info": get_time_info(cfg),
+                })
                 return
             if path == "/api/export.csv":
-                days = self._parse_int_param(qs, "days", 90, 1, 3650)
-                csv_data = state.db.export_csv(days=days).encode("utf-8")
+                cfg = load_config()
+                default_days = max(1, min(3650, int(cfg.get("retention_days", 90))))
+                days = self._parse_int_param(qs, "days", default_days, 1, 3650)
+                csv_data = state.db.export_csv(days=days, cfg=cfg).encode("utf-8")
 
                 def _write_csv() -> None:
                     self.send_response(200)
@@ -356,7 +389,12 @@ def make_handler(state: AppState):
                         state.latest.cost_rp_per_hour = round(
                             (state.latest.wall_w / 1000.0) * state.latest.tariff_rp_per_kwh, 2
                         ) if is_billable else 0.0
-                self._send_json({"config": updated, "ok": True})
+                self._send_json({
+                    "config": updated,
+                    "time_info": get_time_info(updated),
+                    "totals": state.get_totals_live(cfg=updated),
+                    "ok": True,
+                })
                 return
 
             if path == "/api/logger/toggle":
