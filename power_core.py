@@ -1,0 +1,849 @@
+"""Core engine for WattKu: hardware power reader, wall-power estimator,
+PLN electricity cost calculator, config store, and SQLite history logger.
+
+Designed for Linux laptops with Intel RAPL and /sys/class/power_supply.
+Zero third-party dependencies (psutil optional, falls back to /proc).
+"""
+
+from __future__ import annotations
+
+import csv
+import fcntl
+import io
+import json
+import math
+import os
+import sqlite3
+import threading
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+APP_NAME = "WattKu"
+CONFIG_DIR = Path.home() / ".config" / "wattku"
+DATA_DIR = Path.home() / ".local" / "share" / "wattku"
+CONFIG_PATH = CONFIG_DIR / "config.json"
+DB_PATH = DATA_DIR / "wattku.db"
+LOGGER_LOCK_PATH = DATA_DIR / "logger.lock"
+
+POWER_SUPPLY_DIR = Path("/sys/class/power_supply")
+RAPL_BASE = Path("/sys/class/powercap")
+BACKLIGHT_BASE = Path("/sys/class/backlight")
+
+MAX_INTEGRATION_DT_SEC = 30.0
+CO2_KG_PER_KWH = 0.85  # Approximate Indonesia grid emission factor
+
+# PLN residential tariff presets (Rp/kWh, editable by user)
+PLN_TARIFFS: list[dict[str, Any]] = [
+    {"id": "r1_450", "label": "R-1/TR 450 VA (Subsidi)", "rate": 415.0},
+    {"id": "r1_900_sub", "label": "R-1/TR 900 VA (Subsidi)", "rate": 605.0},
+    {"id": "r1_900_rtm", "label": "R-1/TR 900 VA (RTM)", "rate": 1352.0},
+    {"id": "r1_1300", "label": "R-1/TR 1.300 VA", "rate": 1444.70},
+    {"id": "r1_2200", "label": "R-1/TR 2.200 VA", "rate": 1444.70},
+    {"id": "r2_3500", "label": "R-2/TR 3.500–5.500 VA", "rate": 1699.53},
+    {"id": "r3_6600", "label": "R-3/TR ≥ 6.600 VA", "rate": 1699.53},
+    {"id": "custom", "label": "Tarif Manual (Custom)", "rate": 1444.70},
+]
+
+WORKLOAD_PRESETS: list[dict[str, Any]] = [
+    {"id": "idle", "label": "Idle / Membaca", "watts": 9.0, "hours": 8.0, "note": "Layar redup, tanpa beban berat"},
+    {"id": "office", "label": "Mengetik / Browser", "watts": 16.0, "hours": 8.0, "note": "Beban kerja harian ringan"},
+    {"id": "coding", "label": "Coding / AI Agent", "watts": 26.0, "hours": 8.0, "note": "IDE + Docker + beberapa tab"},
+    {"id": "heavy", "label": "Build / Compile / Tes", "watts": 42.0, "hours": 4.0, "note": "CPU mendekati TDP penuh"},
+    {"id": "adapter_max", "label": "Adaptor 65W Maksimal", "watts": 65.0, "hours": 3.0, "note": "Batas rating charger bawaan"},
+    {"id": "monitor_ext", "label": "Monitor Eksternal 24\"", "watts": 24.0, "hours": 8.0, "note": "Perkiraan panel IPS 1080p"},
+    {"id": "router", "label": "Router Wi-Fi (24 jam)", "watts": 10.0, "hours": 24.0, "note": "Menyala sepanjang hari"},
+]
+
+DEFAULT_CONFIG: dict[str, Any] = {
+    "tariff_id": "r1_1300",
+    "tariff_rp_per_kwh": 1444.70,
+    "adapter_efficiency": 0.85,  # 85% AC->DC efficiency
+    "baseline_w": 4.0,  # SSD, RAM, motherboard, Wi-Fi, fan baseline
+    "display_min_w": 0.8,  # Screen power at ~0% brightness
+    "display_max_w": 4.5,  # Screen power at 100% brightness
+    "log_interval_sec": 5.0,
+    "retention_days": 90,
+    "co2_kg_per_kwh": CO2_KG_PER_KWH,
+}
+
+
+def _read_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def _read_int(path: Path) -> int | None:
+    raw = _read_text(path)
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _parse_uevent(path: Path) -> dict[str, str]:
+    raw = _read_text(path)
+    data: dict[str, str] = {}
+    if not raw:
+        return data
+    for line in raw.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            data[k.strip()] = v.strip()
+    return data
+
+
+def load_config() -> dict[str, Any]:
+    cfg = dict(DEFAULT_CONFIG)
+    if CONFIG_PATH.exists():
+        try:
+            stored = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            if isinstance(stored, dict):
+                cfg.update(stored)
+        except (OSError, json.JSONDecodeError):
+            pass
+    return _sanitize_config(cfg)
+
+
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        num = float(val)
+        return num if math.isfinite(num) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _sanitize_config(cfg: dict[str, Any]) -> dict[str, Any]:
+    out = dict(DEFAULT_CONFIG)
+    out.update({k: v for k, v in cfg.items() if k in DEFAULT_CONFIG})
+    out["tariff_id"] = str(out["tariff_id"])
+    out["tariff_rp_per_kwh"] = max(0.0, _safe_float(out["tariff_rp_per_kwh"], DEFAULT_CONFIG["tariff_rp_per_kwh"]))
+    out["adapter_efficiency"] = min(1.0, max(0.5, _safe_float(out["adapter_efficiency"], DEFAULT_CONFIG["adapter_efficiency"])))
+    out["baseline_w"] = min(50.0, max(0.0, _safe_float(out["baseline_w"], DEFAULT_CONFIG["baseline_w"])))
+    out["display_min_w"] = min(20.0, max(0.0, _safe_float(out["display_min_w"], DEFAULT_CONFIG["display_min_w"])))
+    out["display_max_w"] = max(out["display_min_w"], min(30.0, _safe_float(out["display_max_w"], DEFAULT_CONFIG["display_max_w"])))
+    out["log_interval_sec"] = min(60.0, max(1.0, _safe_float(out["log_interval_sec"], DEFAULT_CONFIG["log_interval_sec"])))
+    out["retention_days"] = max(7, min(3650, int(_safe_float(out["retention_days"], DEFAULT_CONFIG["retention_days"]))))
+    out["co2_kg_per_kwh"] = max(0.0, min(2.0, _safe_float(out["co2_kg_per_kwh"], DEFAULT_CONFIG["co2_kg_per_kwh"])))
+    return out
+
+
+def save_config(updates: dict[str, Any]) -> dict[str, Any]:
+    cfg = load_config()
+    cfg.update(updates)
+    if "tariff_id" in updates and "tariff_rp_per_kwh" not in updates:
+        for preset in PLN_TARIFFS:
+            if preset["id"] == updates["tariff_id"] and preset["id"] != "custom":
+                cfg["tariff_rp_per_kwh"] = preset["rate"]
+                break
+    clean = _sanitize_config(cfg)
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_path = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+    os.replace(tmp_path, CONFIG_PATH)
+    return clean
+
+
+class LoggerLock:
+    """Non-blocking advisory file lock to prevent duplicate SQLite logging
+    when multiple WattKu processes (e.g. web + gui + log) run concurrently.
+    """
+
+    def __init__(self, lock_path: Path = LOGGER_LOCK_PATH) -> None:
+        self.lock_path = lock_path
+        self._fd: int | None = None
+
+    @property
+    def held(self) -> bool:
+        return self._fd is not None
+
+    def acquire(self) -> bool:
+        if self._fd is not None:
+            return True
+        try:
+            self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(str(self.lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.ftruncate(fd, 0)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+            self._fd = fd
+            return True
+        except OSError:
+            if "fd" in locals():
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            return False
+
+    def release(self) -> None:
+        if self._fd is None:
+            return
+        try:
+            fcntl.flock(self._fd, fcntl.LOCK_UN)
+            os.close(self._fd)
+        except OSError:
+            pass
+        self._fd = None
+
+
+def detect_system_info() -> dict[str, Any]:
+    vendor = _read_text(Path("/sys/devices/virtual/dmi/id/sys_vendor")) or "Unknown"
+    product = _read_text(Path("/sys/devices/virtual/dmi/id/product_name")) or "Linux Laptop"
+    version = _read_text(Path("/sys/devices/virtual/dmi/id/product_version")) or ""
+    cpu_model = "Unknown CPU"
+    cpu_info = _read_text(Path("/proc/cpuinfo"))
+    if cpu_info:
+        for line in cpu_info.splitlines():
+            if line.lower().startswith("model name"):
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+    return {
+        "vendor": vendor,
+        "product": product,
+        "version": version,
+        "model_display": version if version and "LENOVO" in vendor.upper() else f"{vendor} {product}".strip(),
+        "cpu_model": cpu_model,
+        "cpu_count": os.cpu_count() or 1,
+    }
+
+
+def _find_rapl_domains() -> dict[str, tuple[Path, int]]:
+    """Return mapping of domain name -> (energy_uj_path, max_energy_range_uj)."""
+    domains: dict[str, tuple[Path, int]] = {}
+    if not RAPL_BASE.exists():
+        return domains
+    for entry in sorted(RAPL_BASE.glob("intel-rapl:*")):
+        # Ignore intel-rapl-mmio duplicates
+        if not entry.name.startswith("intel-rapl:"):
+            continue
+        name = _read_text(entry / "name")
+        energy_path = entry / "energy_uj"
+        if not name or not energy_path.exists():
+            continue
+        val = _read_int(energy_path)
+        if val is None:
+            continue
+        max_range = _read_int(entry / "max_energy_range_uj") or (1 << 32)
+        if name not in domains:
+            domains[name] = (energy_path, max_range)
+    return domains
+
+
+def _find_battery_path() -> Path | None:
+    if not POWER_SUPPLY_DIR.exists():
+        return None
+    for entry in sorted(POWER_SUPPLY_DIR.iterdir()):
+        if entry.name.startswith("BAT"):
+            return entry
+    return None
+
+
+def _find_ac_paths() -> list[Path]:
+    paths: list[Path] = []
+    if not POWER_SUPPLY_DIR.exists():
+        return paths
+    for entry in sorted(POWER_SUPPLY_DIR.iterdir()):
+        t = _read_text(entry / "type")
+        if t and t.lower() == "mains":
+            paths.append(entry)
+    return paths
+
+
+def _find_backlight_path() -> Path | None:
+    if not BACKLIGHT_BASE.exists():
+        return None
+    candidates = sorted(BACKLIGHT_BASE.iterdir())
+    return candidates[0] if candidates else None
+
+
+class _ProcCpuTracker:
+    def __init__(self) -> None:
+        self._prev_total = 0
+        self._prev_idle = 0
+        self.sample()
+
+    def sample(self) -> float:
+        raw = _read_text(Path("/proc/stat"))
+        if not raw:
+            return 0.0
+        first = raw.splitlines()[0].split()
+        if len(first) < 5 or first[0] != "cpu":
+            return 0.0
+        nums = [int(x) for x in first[1:9]]
+        idle = nums[3] + (nums[4] if len(nums) > 4 else 0)
+        total = sum(nums)
+        dt = total - self._prev_total
+        di = idle - self._prev_idle
+        self._prev_total = total
+        self._prev_idle = idle
+        if dt <= 0:
+            return 0.0
+        return max(0.0, min(100.0, (dt - di) / dt * 100.0))
+
+
+def _read_ram_percent() -> tuple[float, float, float]:
+    """Return (used_pct, used_gib, total_gib)."""
+    raw = _read_text(Path("/proc/meminfo"))
+    if not raw:
+        return (0.0, 0.0, 0.0)
+    kv: dict[str, int] = {}
+    for line in raw.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            parts = v.strip().split()
+            if parts and parts[0].isdigit():
+                kv[k.strip()] = int(parts[0])
+    total_kb = kv.get("MemTotal", 0)
+    avail_kb = kv.get("MemAvailable", kv.get("MemFree", 0))
+    if total_kb <= 0:
+        return (0.0, 0.0, 0.0)
+    used_kb = max(0, total_kb - avail_kb)
+    return (
+        used_kb / total_kb * 100.0,
+        used_kb / (1024 * 1024),
+        total_kb / (1024 * 1024),
+    )
+
+
+@dataclass
+class PowerSample:
+    ts: float
+    dt: float
+    source_mode: str  # "battery" | "charging" | "ac_idle"
+    source_label: str
+    ac_online: bool
+    bat_status: str
+    bat_charge_type: str
+    bat_pct: int
+    bat_voltage_v: float
+    bat_power_w: float
+    bat_energy_now_wh: float
+    bat_energy_full_wh: float
+    bat_energy_design_wh: float
+    bat_health_pct: float
+    bat_cycle_count: int
+    bat_model: str
+    bat_manufacturer: str
+    bat_eta_hours: float | None
+    pkg_w: float
+    core_w: float
+    uncore_w: float
+    psys_raw_w: float
+    psys_ignored: bool
+    brightness_pct: float
+    display_w: float
+    baseline_w: float
+    dc_total_w: float
+    adapter_loss_w: float
+    adapter_efficiency: float
+    wall_w: float
+    cpu_pct: float
+    ram_pct: float
+    ram_used_gib: float
+    ram_total_gib: float
+    tariff_rp_per_kwh: float
+    cost_rp_per_hour: float
+    energy_wh_delta: float
+    cost_rp_delta: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class PowerSensor:
+    """Thread-safe reader for laptop power sensors with RAPL wraparound handling."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._rapl = _find_rapl_domains()
+        self._bat_path = _find_battery_path()
+        self._ac_paths = _find_ac_paths()
+        self._backlight_path = _find_backlight_path()
+        self._cpu = _ProcCpuTracker()
+        self._last_ts = time.monotonic()
+        self._last_energy: dict[str, int] = {}
+        for name, (path, _) in self._rapl.items():
+            val = _read_int(path)
+            if val is not None:
+                self._last_energy[name] = val
+
+    def _read_rapl_watts(self, now_mono: float, dt: float) -> dict[str, float]:
+        watts: dict[str, float] = {}
+        for name, (path, max_range) in self._rapl.items():
+            cur = _read_int(path)
+            if cur is None:
+                watts[name] = 0.0
+                continue
+            prev = self._last_energy.get(name)
+            self._last_energy[name] = cur
+            if prev is None or dt <= 0.05:
+                watts[name] = 0.0
+                continue
+            diff = cur - prev
+            if diff < 0:
+                diff += max_range
+            w = (diff / 1_000_000.0) / dt
+            # Sanity clamp for Intel mobile laptops
+            watts[name] = round(w, 3) if 0.0 <= w <= 250.0 else 0.0
+        return watts
+
+    def _read_battery(self) -> dict[str, Any]:
+        if not self._bat_path:
+            return {
+                "status": "Tidak terdeteksi",
+                "charge_type": "N/A",
+                "pct": 0,
+                "voltage_v": 0.0,
+                "power_w": 0.0,
+                "energy_now_wh": 0.0,
+                "energy_full_wh": 0.0,
+                "energy_design_wh": 0.0,
+                "health_pct": 0.0,
+                "cycle_count": 0,
+                "model": "-",
+                "manufacturer": "-",
+            }
+        ue = _parse_uevent(self._bat_path / "uevent")
+        voltage_v = _safe_int(ue.get("POWER_SUPPLY_VOLTAGE_NOW")) / 1_000_000.0
+        power_now_uw = _safe_int(ue.get("POWER_SUPPLY_POWER_NOW"))
+        if power_now_uw == 0 and "POWER_SUPPLY_CURRENT_NOW" in ue:
+            cur_ua = _safe_int(ue.get("POWER_SUPPLY_CURRENT_NOW"))
+            power_now_uw = int(cur_ua * voltage_v)
+        power_w = abs(power_now_uw) / 1_000_000.0
+
+        energy_now_wh = _safe_int(ue.get("POWER_SUPPLY_ENERGY_NOW")) / 1_000_000.0
+        energy_full_wh = _safe_int(ue.get("POWER_SUPPLY_ENERGY_FULL")) / 1_000_000.0
+        energy_design_wh = _safe_int(ue.get("POWER_SUPPLY_ENERGY_FULL_DESIGN")) / 1_000_000.0
+        if energy_full_wh == 0 and "POWER_SUPPLY_CHARGE_FULL" in ue:
+            v_des = _safe_int(ue.get("POWER_SUPPLY_VOLTAGE_MIN_DESIGN")) / 1_000_000.0
+            if v_des > 0:
+                energy_now_wh = (_safe_int(ue.get("POWER_SUPPLY_CHARGE_NOW")) / 1_000_000.0) * v_des
+                energy_full_wh = (_safe_int(ue.get("POWER_SUPPLY_CHARGE_FULL")) / 1_000_000.0) * v_des
+                energy_design_wh = (_safe_int(ue.get("POWER_SUPPLY_CHARGE_FULL_DESIGN")) / 1_000_000.0) * v_des
+
+        health_pct = (energy_full_wh / energy_design_wh * 100.0) if energy_design_wh > 0 else 0.0
+        return {
+            "status": ue.get("POWER_SUPPLY_STATUS", "Unknown"),
+            "charge_type": ue.get("POWER_SUPPLY_CHARGE_TYPES", ue.get("POWER_SUPPLY_CHARGE_TYPE", "Standard")),
+            "pct": _safe_int(ue.get("POWER_SUPPLY_CAPACITY")),
+            "voltage_v": round(voltage_v, 2),
+            "power_w": round(power_w, 3),
+            "energy_now_wh": round(energy_now_wh, 2),
+            "energy_full_wh": round(energy_full_wh, 2),
+            "energy_design_wh": round(energy_design_wh, 2),
+            "health_pct": round(health_pct, 1),
+            "cycle_count": _safe_int(ue.get("POWER_SUPPLY_CYCLE_COUNT")),
+            "model": ue.get("POWER_SUPPLY_MODEL_NAME", "-"),
+            "manufacturer": ue.get("POWER_SUPPLY_MANUFACTURER", "-"),
+        }
+
+    def _read_ac_online(self) -> bool:
+        for path in self._ac_paths:
+            val = _read_int(path / "online")
+            if val == 1:
+                return True
+        return False
+
+    def _read_brightness_pct(self) -> float:
+        if not self._backlight_path:
+            return 0.0
+        cur = _read_int(self._backlight_path / "brightness")
+        mx = _read_int(self._backlight_path / "max_brightness")
+        if cur is None or not mx or mx <= 0:
+            return 0.0
+        return round(max(0.0, min(100.0, cur / mx * 100.0)), 1)
+
+    def read(self, cfg: dict[str, Any] | None = None, integrate: bool = True) -> PowerSample:
+        cfg = cfg or load_config()
+        with self._lock:
+            now_wall = time.time()
+            now_mono = time.monotonic()
+            dt = now_mono - self._last_ts
+            if dt < 0.05:
+                # Avoid tiny division spikes; wait briefly only on very rapid consecutive reads
+                time.sleep(0.15)
+                now_mono = time.monotonic()
+                now_wall = time.time()
+                dt = now_mono - self._last_ts
+            self._last_ts = now_mono
+
+            rapl_w = self._read_rapl_watts(now_mono, dt)
+            bat = self._read_battery()
+            ac_online = self._read_ac_online()
+            brightness_pct = self._read_brightness_pct()
+            cpu_pct = round(self._cpu.sample(), 1)
+            ram_pct, ram_used_gib, ram_total_gib = _read_ram_percent()
+
+        pkg_w = rapl_w.get("package-0", 0.0)
+        core_w = rapl_w.get("core", 0.0)
+        uncore_w = rapl_w.get("uncore", 0.0)
+        psys_raw_w = rapl_w.get("psys", 0.0)
+        # On IdeaPad 5 14ITL05, psys reports ~0.08 W and does not track full platform draw.
+        psys_ignored = "psys" in rapl_w and psys_raw_w < max(0.5, pkg_w * 0.25)
+
+        disp_min = float(cfg["display_min_w"])
+        disp_max = float(cfg["display_max_w"])
+        display_w = round(disp_min + (disp_max - disp_min) * (brightness_pct / 100.0), 2)
+        baseline_w = float(cfg["baseline_w"])
+        eff = float(cfg["adapter_efficiency"])
+
+        bat_status = bat["status"]
+        bat_w = bat["power_w"]
+        eta_hours: float | None = None
+
+        if not ac_online or bat_status.lower() == "discharging":
+            source_mode = "battery"
+            source_label = "Baterai (DC Langsung)"
+            # Use BAT1 power_now if valid, else fall back to RAPL estimate
+            dc_total_w = bat_w if bat_w > 0.5 else (pkg_w + display_w + baseline_w)
+            wall_w = dc_total_w
+            adapter_loss_w = 0.0
+            if bat_w > 0.5 and bat["energy_now_wh"] > 0:
+                eta_hours = round(bat["energy_now_wh"] / bat_w, 2)
+        elif bat_status.lower() == "charging" and bat_w > 0.5:
+            source_mode = "charging"
+            source_label = "Charger Aktif (Mengisi Baterai)"
+            dc_system_w = pkg_w + display_w + baseline_w
+            dc_total_w = dc_system_w + bat_w
+            wall_w = dc_total_w / eff
+            adapter_loss_w = max(0.0, wall_w - dc_total_w)
+            rem = max(0.0, bat["energy_full_wh"] - bat["energy_now_wh"])
+            if rem > 0.05:
+                eta_hours = round(rem / bat_w, 2)
+        else:
+            source_mode = "ac_idle"
+            if bat["charge_type"].lower() == "long life":
+                source_label = "Charger (Conservation / Long Life)"
+            else:
+                source_label = "Charger (Baterai Siaga)"
+            dc_total_w = pkg_w + display_w + baseline_w
+            wall_w = dc_total_w / eff
+            adapter_loss_w = max(0.0, wall_w - dc_total_w)
+
+        tariff = float(cfg["tariff_rp_per_kwh"])
+        billable = source_mode != "battery" and ac_online
+        cost_rp_per_hour = ((wall_w / 1000.0) * tariff) if billable else 0.0
+
+        if integrate and 0.0 < dt <= MAX_INTEGRATION_DT_SEC:
+            energy_wh_delta = wall_w * (dt / 3600.0)
+            cost_rp_delta = ((energy_wh_delta / 1000.0) * tariff) if billable else 0.0
+        else:
+            energy_wh_delta = 0.0
+            cost_rp_delta = 0.0
+
+        return PowerSample(
+            ts=now_wall,
+            dt=round(dt, 3),
+            source_mode=source_mode,
+            source_label=source_label,
+            ac_online=ac_online,
+            bat_status=bat_status,
+            bat_charge_type=bat["charge_type"],
+            bat_pct=bat["pct"],
+            bat_voltage_v=bat["voltage_v"],
+            bat_power_w=round(bat_w, 2),
+            bat_energy_now_wh=bat["energy_now_wh"],
+            bat_energy_full_wh=bat["energy_full_wh"],
+            bat_energy_design_wh=bat["energy_design_wh"],
+            bat_health_pct=bat["health_pct"],
+            bat_cycle_count=bat["cycle_count"],
+            bat_model=bat["model"],
+            bat_manufacturer=bat["manufacturer"],
+            bat_eta_hours=eta_hours,
+            pkg_w=round(pkg_w, 2),
+            core_w=round(core_w, 2),
+            uncore_w=round(uncore_w, 2),
+            psys_raw_w=round(psys_raw_w, 2),
+            psys_ignored=psys_ignored,
+            brightness_pct=brightness_pct,
+            display_w=display_w,
+            baseline_w=round(baseline_w, 2),
+            dc_total_w=round(dc_total_w, 2),
+            adapter_loss_w=round(adapter_loss_w, 2),
+            adapter_efficiency=eff,
+            wall_w=round(wall_w, 2),
+            cpu_pct=cpu_pct,
+            ram_pct=round(ram_pct, 1),
+            ram_used_gib=round(ram_used_gib, 2),
+            ram_total_gib=round(ram_total_gib, 2),
+            tariff_rp_per_kwh=tariff,
+            cost_rp_per_hour=round(cost_rp_per_hour, 2),
+            energy_wh_delta=energy_wh_delta,
+            cost_rp_delta=cost_rp_delta,
+        )
+
+
+def calculate_cost(
+    watts: float,
+    hours_per_day: float,
+    days_per_month: float,
+    tariff_rp_per_kwh: float,
+    include_adapter_loss: bool = False,
+    adapter_efficiency: float = 0.85,
+    co2_kg_per_kwh: float = CO2_KG_PER_KWH,
+) -> dict[str, Any]:
+    watts = max(0.0, _safe_float(watts, 0.0))
+    hours_per_day = max(0.0, min(24.0, _safe_float(hours_per_day, 0.0)))
+    days_per_month = max(0.0, min(31.0, _safe_float(days_per_month, 30.0)))
+    tariff = max(0.0, _safe_float(tariff_rp_per_kwh, 0.0))
+    eff = min(1.0, max(0.5, _safe_float(adapter_efficiency, 0.85)))
+    co2_kg_per_kwh = max(0.0, _safe_float(co2_kg_per_kwh, CO2_KG_PER_KWH))
+
+    effective_w = (watts / eff) if include_adapter_loss else watts
+    wh_day = effective_w * hours_per_day
+    kwh_day = wh_day / 1000.0
+    kwh_week = kwh_day * min(7.0, days_per_month)
+    kwh_month = kwh_day * days_per_month
+    kwh_year = kwh_month * 12.0
+
+    cost_hour = (effective_w / 1000.0) * tariff
+    return {
+        "input_watts": round(watts, 2),
+        "effective_watts": round(effective_w, 2),
+        "include_adapter_loss": bool(include_adapter_loss),
+        "adapter_efficiency": eff,
+        "hours_per_day": hours_per_day,
+        "days_per_month": days_per_month,
+        "tariff_rp_per_kwh": tariff,
+        "wh_per_day": round(wh_day, 2),
+        "kwh_per_day": round(kwh_day, 4),
+        "kwh_per_week": round(kwh_week, 4),
+        "kwh_per_month": round(kwh_month, 3),
+        "kwh_per_year": round(kwh_year, 2),
+        "cost_per_hour": round(cost_hour, 2),
+        "cost_per_day": round(kwh_day * tariff, 0),
+        "cost_per_week": round(kwh_week * tariff, 0),
+        "cost_per_month": round(kwh_month * tariff, 0),
+        "cost_per_year": round(kwh_year * tariff, 0),
+        "co2_kg_per_month": round(kwh_month * co2_kg_per_kwh, 2),
+    }
+
+
+class WattKuDB:
+    """SQLite storage for power samples and daily aggregations."""
+
+    def __init__(self, db_path: Path = DB_PATH) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        return conn
+
+    def _init_schema(self) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS samples (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts REAL NOT NULL,
+                    dt REAL NOT NULL,
+                    source_mode TEXT NOT NULL,
+                    ac_online INTEGER NOT NULL,
+                    bat_status TEXT NOT NULL,
+                    bat_pct INTEGER NOT NULL,
+                    pkg_w REAL NOT NULL,
+                    core_w REAL NOT NULL,
+                    uncore_w REAL NOT NULL,
+                    bat_w REAL NOT NULL,
+                    display_w REAL NOT NULL,
+                    baseline_w REAL NOT NULL,
+                    dc_total_w REAL NOT NULL,
+                    wall_w REAL NOT NULL,
+                    brightness_pct REAL NOT NULL,
+                    cpu_pct REAL NOT NULL,
+                    ram_pct REAL NOT NULL,
+                    energy_wh_delta REAL NOT NULL,
+                    cost_rp_delta REAL NOT NULL
+                )
+                """
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts);")
+
+    def insert_sample(
+        self,
+        s: PowerSample,
+        dt_override: float | None = None,
+        wh_override: float | None = None,
+        rp_override: float | None = None,
+    ) -> None:
+        dt_val = s.dt if dt_override is None else dt_override
+        wh_val = s.energy_wh_delta if wh_override is None else wh_override
+        rp_val = s.cost_rp_delta if rp_override is None else rp_override
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO samples (
+                    ts, dt, source_mode, ac_online, bat_status, bat_pct,
+                    pkg_w, core_w, uncore_w, bat_w, display_w, baseline_w,
+                    dc_total_w, wall_w, brightness_pct, cpu_pct, ram_pct,
+                    energy_wh_delta, cost_rp_delta
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    s.ts, round(dt_val, 3), s.source_mode, 1 if s.ac_online else 0,
+                    s.bat_status, s.bat_pct, s.pkg_w, s.core_w, s.uncore_w,
+                    s.bat_power_w, s.display_w, s.baseline_w, s.dc_total_w,
+                    s.wall_w, s.brightness_pct, s.cpu_pct, s.ram_pct,
+                    wh_val, rp_val,
+                ),
+            )
+
+    def prune_old(self, retention_days: int) -> int:
+        cutoff = time.time() - max(1, retention_days) * 86400
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM samples WHERE ts < ?", (cutoff,))
+            return cur.rowcount
+
+    def get_recent_samples(self, limit: int = 120) -> list[dict[str, Any]]:
+        limit = max(1, min(1000, int(limit)))
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT ts, dt, source_mode, pkg_w, core_w, uncore_w, bat_w,
+                       display_w, baseline_w, dc_total_w, wall_w, brightness_pct,
+                       bat_pct, cpu_pct, ram_pct, energy_wh_delta, cost_rp_delta
+                FROM samples
+                ORDER BY ts DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in reversed(rows)]
+
+    def get_daily_summary(self, days: int = 30) -> list[dict[str, Any]]:
+        cutoff = time.time() - max(1, min(365, int(days))) * 86400
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') AS day,
+                    COUNT(*) AS samples,
+                    SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
+                    AVG(wall_w) AS avg_wall_w,
+                    MAX(wall_w) AS max_wall_w,
+                    MIN(wall_w) AS min_wall_w,
+                    AVG(pkg_w) AS avg_pkg_w,
+                    SUM(energy_wh_delta) AS total_wh,
+                    SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN cost_rp_delta ELSE 0 END) AS total_rp
+                FROM samples
+                WHERE ts >= ?
+                GROUP BY day
+                ORDER BY day DESC
+                """,
+                (cutoff,),
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for r in rows:
+            total_wh = float(r["total_wh"] or 0.0)
+            result.append(
+                {
+                    "day": r["day"],
+                    "samples": int(r["samples"]),
+                    "duration_hours": round(float(r["duration_sec"] or 0.0) / 3600.0, 2),
+                    "avg_wall_w": round(float(r["avg_wall_w"] or 0.0), 2),
+                    "max_wall_w": round(float(r["max_wall_w"] or 0.0), 2),
+                    "min_wall_w": round(float(r["min_wall_w"] or 0.0), 2),
+                    "avg_pkg_w": round(float(r["avg_pkg_w"] or 0.0), 2),
+                    "total_wh": round(total_wh, 2),
+                    "total_kwh": round(total_wh / 1000.0, 4),
+                    "total_rp": round(float(r["total_rp"] or 0.0), 0),
+                }
+            )
+        return result
+
+    def get_totals(self) -> dict[str, Any]:
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            row_all = conn.execute(
+                """
+                SELECT COUNT(*) AS samples,
+                       SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
+                       SUM(energy_wh_delta) AS total_wh,
+                       SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN cost_rp_delta ELSE 0 END) AS total_rp,
+                       AVG(wall_w) AS avg_wall_w
+                FROM samples
+                """
+            ).fetchone()
+            row_today = conn.execute(
+                """
+                SELECT SUM(CASE WHEN dt <= 120.0 THEN dt ELSE 0 END) AS duration_sec,
+                       SUM(energy_wh_delta) AS total_wh,
+                       SUM(CASE WHEN ac_online = 1 AND source_mode != 'battery' THEN cost_rp_delta ELSE 0 END) AS total_rp,
+                       AVG(wall_w) AS avg_wall_w
+                FROM samples
+                WHERE strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') =
+                      strftime('%Y-%m-%d', ?, 'unixepoch', 'localtime')
+                """,
+                (now,),
+            ).fetchone()
+        all_wh = float(row_all["total_wh"] or 0.0)
+        today_wh = float(row_today["total_wh"] or 0.0)
+        all_duration_sec = float(row_all["duration_sec"] or 0.0)
+        today_duration_sec = float(row_today["duration_sec"] or 0.0)
+        return {
+            "total_samples": int(row_all["samples"] or 0),
+            "all_duration_sec": round(all_duration_sec, 1),
+            "all_hours": round(all_duration_sec / 3600.0, 2),
+            "all_wh": round(all_wh, 2),
+            "all_kwh": round(all_wh / 1000.0, 4),
+            "all_rp": round(float(row_all["total_rp"] or 0.0), 0),
+            "all_avg_wall_w": round(float(row_all["avg_wall_w"] or 0.0), 2),
+            "today_duration_sec": round(today_duration_sec, 1),
+            "today_hours": round(today_duration_sec / 3600.0, 2),
+            "today_wh": round(today_wh, 2),
+            "today_kwh": round(today_wh / 1000.0, 4),
+            "today_rp": round(float(row_today["total_rp"] or 0.0), 0),
+            "today_avg_wall_w": round(float(row_today["avg_wall_w"] or 0.0), 2),
+            "db_path": str(self.db_path),
+            "db_size_kb": round(self.db_path.stat().st_size / 1024.0, 1) if self.db_path.exists() else 0.0,
+        }
+
+    def export_csv(self, days: int = 30) -> str:
+        cutoff = time.time() - max(1, min(3650, int(days))) * 86400
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "timestamp", "local_time", "dt_sec", "source_mode", "ac_online",
+            "bat_status", "bat_pct", "pkg_w", "core_w", "uncore_w", "bat_w",
+            "display_w", "baseline_w", "dc_total_w", "wall_w", "brightness_pct",
+            "cpu_pct", "ram_pct", "energy_wh_delta", "cost_rp_delta",
+        ])
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT ts, strftime('%Y-%m-%d %H:%M:%S', ts, 'unixepoch', 'localtime') AS local_time,
+                       dt, source_mode, ac_online, bat_status, bat_pct, pkg_w, core_w,
+                       uncore_w, bat_w, display_w, baseline_w, dc_total_w, wall_w,
+                       brightness_pct, cpu_pct, ram_pct, energy_wh_delta, cost_rp_delta
+                FROM samples
+                WHERE ts >= ?
+                ORDER BY ts ASC
+                """,
+                (cutoff,),
+            ).fetchall()
+            for r in rows:
+                writer.writerow(list(r))
+        return buf.getvalue()
+
+    def clear_all(self) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM samples")

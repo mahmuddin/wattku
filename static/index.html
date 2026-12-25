@@ -1,0 +1,1598 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WattKu — Monitor &amp; Kalkulator Listrik Laptop</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c25e00' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 2L3 14h9l-1 8 10-12h-9l1-8z'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f4f0;
+      --surface: #ffffff;
+      --surface-subtle: #efede7;
+      --border: #dfddd4;
+      --border-strong: #c8c5ba;
+      --ink: #18181b;
+      --ink-muted: #5d5b54;
+      --ink-soft: #7f7c73;
+      --accent: #c25e00;
+      --accent-soft: #fdefe2;
+      --teal: #0f766e;
+      --teal-soft: #e6f5f3;
+      --blue: #1d4ed8;
+      --blue-soft: #e9effd;
+      --slate: #52525b;
+      --danger: #b91c1c;
+      --danger-soft: #fee8e8;
+      --chart-grid: #e8e5dc;
+      --chart-area: rgba(194, 94, 0, 0.14);
+      --chart-line: #c25e00;
+      --chart-cpu: #1d4ed8;
+      --bar-core: #c25e00;
+      --bar-uncore: #e08b36;
+      --bar-display: #0f766e;
+      --bar-base: #64748b;
+      --bar-loss: #9f1239;
+      --bar-bat: #2563eb;
+      --radius: 10px;
+      --radius-sm: 7px;
+      --mono: "JetBrains Mono", "Fira Code", "Ubuntu Mono", ui-monospace, SFMono-Regular, monospace;
+      --sans: "Inter", "Ubuntu", "Cantarell", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #101114;
+      --surface: #17191d;
+      --surface-subtle: #1e2127;
+      --border: #2a2d35;
+      --border-strong: #3b3f4a;
+      --ink: #f2f1ec;
+      --ink-muted: #a19f96;
+      --ink-soft: #78766e;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.14);
+      --teal: #2dd4bf;
+      --teal-soft: rgba(45, 212, 191, 0.13);
+      --blue: #60a5fa;
+      --blue-soft: rgba(96, 165, 250, 0.14);
+      --slate: #a1a1aa;
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.14);
+      --chart-grid: #242730;
+      --chart-area: rgba(245, 158, 11, 0.18);
+      --chart-line: #f59e0b;
+      --chart-cpu: #60a5fa;
+      --bar-core: #f59e0b;
+      --bar-uncore: #fbbf24;
+      --bar-display: #2dd4bf;
+      --bar-base: #94a3b8;
+      --bar-loss: #fb7185;
+      --bar-bat: #60a5fa;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 20px 48px;
+    }
+
+    /* Header */
+    header.topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 18px 0 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 17px;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 1px;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ink-soft);
+    }
+    .dot.live { background: var(--teal); box-shadow: 0 0 0 3px var(--teal-soft); }
+    .dot.warn { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+    button, .btn {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      padding: 6px 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    button:hover, .btn:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-subtle);
+    }
+
+    button.primary, .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    html[data-theme="dark"] button.primary,
+    html[data-theme="dark"] .btn.primary { color: #111; }
+
+    button.primary:hover, .btn.primary:hover {
+      opacity: 0.92;
+      background: var(--accent);
+    }
+
+    button.danger {
+      color: var(--danger);
+      border-color: var(--border);
+    }
+    button.danger:hover {
+      background: var(--danger-soft);
+      border-color: var(--danger);
+    }
+
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Tabs */
+    nav.tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 22px;
+      overflow-x: auto;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 12px 14px 10px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover {
+      background: transparent;
+      color: var(--ink);
+      border-bottom-color: var(--border-strong);
+    }
+
+    .tab-btn[aria-selected="true"] {
+      color: var(--ink);
+      font-weight: 600;
+      border-bottom-color: var(--accent);
+    }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* Grids & Panels */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .surface {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .section-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    .section-meta {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+
+    /* Hero reading */
+    .hero-reading {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin: 4px 0 6px;
+    }
+
+    .hero-value {
+      font-size: 52px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      color: var(--ink);
+    }
+
+    .hero-unit {
+      font-size: 20px;
+      font-weight: 500;
+      color: var(--accent);
+    }
+
+    .hero-sub {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      margin-bottom: 16px;
+    }
+
+    .hero-sub strong { color: var(--ink); font-weight: 600; }
+
+    /* Mini KPI strip */
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .kpi-label {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+    .kpi-val {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .kpi-note {
+      font-size: 11.5px;
+      color: var(--ink-soft);
+      margin-top: 3px;
+    }
+
+    /* Breakdown stacked bar */
+    .stack-bar {
+      display: flex;
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .stack-seg {
+      height: 100%;
+      transition: width 280ms ease;
+    }
+
+    .legend-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px 16px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      gap: 8px;
+      padding: 3px 0;
+      border-bottom: 1px dashed var(--border);
+    }
+
+    .legend-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--ink-muted);
+      min-width: 0;
+    }
+
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    /* Battery panel */
+    .bat-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin: 6px 0 14px;
+    }
+
+    .bat-pct {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+
+    .bat-bar-wrap {
+      flex: 1;
+      height: 14px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .bat-bar-fill {
+      height: 100%;
+      background: var(--teal);
+      transition: width 300ms ease;
+    }
+
+    .kv-list {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px 12px;
+      font-size: 12.5px;
+    }
+    .kv-k { color: var(--ink-muted); }
+    .kv-v { text-align: right; font-weight: 500; }
+
+    /* Chart */
+    .chart-wrap {
+      position: relative;
+      width: 100%;
+      height: 220px;
+    }
+
+    .chart-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .chart-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .chart-legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .note-box {
+      margin-top: 16px;
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.55;
+    }
+
+    /* Forms & Calculator */
+    .field {
+      margin-bottom: 14px;
+    }
+    .field label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      margin-bottom: 5px;
+    }
+
+    input[type="number"], input[type="text"], select {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13.5px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      margin-top: 6px;
+    }
+
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+
+    .chip {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--ink-muted);
+    }
+    .chip:hover { color: var(--ink); border-color: var(--accent); }
+    .chip.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--ink-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-row input { width: 15px; height: 15px; accent-color: var(--accent); }
+
+    .result-hero {
+      padding: 16px 18px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .result-hero .label {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 2px;
+    }
+    .result-hero .amount {
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--accent);
+      line-height: 1.1;
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th, td {
+      padding: 9px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th {
+      font-weight: 600;
+      color: var(--ink-muted);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      background: var(--surface-subtle);
+    }
+    td.num, th.num { text-align: right; }
+    tbody tr:hover { background: var(--surface-subtle); }
+
+    .daily-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      height: 130px;
+      padding: 10px 4px 0;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+
+    .daily-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      min-width: 34px;
+      height: 100%;
+      gap: 4px;
+    }
+
+    .daily-bar {
+      width: 100%;
+      max-width: 28px;
+      background: var(--accent);
+      border-radius: 4px 4px 0 0;
+      min-height: 4px;
+      opacity: 0.88;
+    }
+
+    .daily-lbl {
+      font-size: 10.5px;
+      color: var(--ink-soft);
+      font-family: var(--mono);
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      padding: 10px 14px;
+      background: var(--ink);
+      color: var(--surface);
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+      z-index: 50;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 860px) {
+      .hero-grid, .grid-2 { grid-template-columns: 1fr; }
+      .grid-4 { grid-template-columns: repeat(2, 1fr); }
+      .grid-3 { grid-template-columns: 1fr; }
+      .hero-value { font-size: 42px; }
+    }
+
+    @media (max-width: 520px) {
+      .container { padding: 0 12px 36px; }
+      .tab-btn { padding: 10px 9px 9px; font-size: 12.5px; }
+      .legend-list { grid-template-columns: 1fr; }
+      .grid-4 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+          </svg>
+        </div>
+        <div>
+          <h1>WattKu</h1>
+          <div class="brand-sub" id="sys-subtitle">Mendeteksi sensor laptop…</div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="status-pill" id="source-pill">
+          <span class="dot live" id="source-dot"></span>
+          <span id="source-text">Menghubungkan…</span>
+        </div>
+        <button id="btn-logger" type="button" title="Jeda atau lanjutkan pencatatan SQLite">
+          <span class="dot live" id="logger-dot"></span>
+          <span id="logger-text">Logger Aktif</span>
+        </button>
+        <button id="btn-theme" type="button" aria-label="Ganti tema terang atau gelap">Tema Gelap</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Menu WattKu">
+      <button class="tab-btn" role="tab" aria-selected="true" data-tab="live">Monitor Live</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="calc">Kalkulator PLN</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="history">Riwayat &amp; Setelan</button>
+    </nav>
+
+    <!-- TAB 1: MONITOR LIVE -->
+    <section class="panel active" id="panel-live" role="tabpanel">
+      <div class="hero-grid">
+        <div class="surface">
+          <div class="section-head">
+            <h2 class="section-title">Estimasi Daya Colokan (AC)</h2>
+            <span class="section-meta mono" id="hero-eff">Efisiensi adaptor 85%</span>
+          </div>
+          <div class="hero-reading">
+            <span class="hero-value mono" id="wall-w">--</span>
+            <span class="hero-unit mono">W</span>
+          </div>
+          <div class="hero-sub">
+            <span>Tarif: <strong class="mono" id="hero-cost-hr">Rp --/jam</strong></span>
+            <span>Proyeksi 8 jam/hari: <strong class="mono" id="hero-proj-mo">Rp --/bln</strong></span>
+            <span>CPU <strong class="mono" id="hero-cpu">--%</strong></span>
+            <span>RAM <strong class="mono" id="hero-ram">--%</strong></span>
+          </div>
+
+          <div class="stack-bar" id="breakdown-bar" aria-label="Proporsi konsumsi daya">
+            <div class="stack-seg" id="seg-core" style="background:var(--bar-core);width:0%"></div>
+            <div class="stack-seg" id="seg-uncore" style="background:var(--bar-uncore);width:0%"></div>
+            <div class="stack-seg" id="seg-pkgother" style="background:var(--chart-cpu);width:0%"></div>
+            <div class="stack-seg" id="seg-display" style="background:var(--bar-display);width:0%"></div>
+            <div class="stack-seg" id="seg-base" style="background:var(--bar-base);width:0%"></div>
+            <div class="stack-seg" id="seg-bat" style="background:var(--bar-bat);width:0%"></div>
+            <div class="stack-seg" id="seg-loss" style="background:var(--bar-loss);width:0%"></div>
+          </div>
+
+          <div class="legend-list">
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-core)"></span>CPU Core</span>
+              <span class="mono" id="val-core">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-uncore)"></span>iGPU / Uncore</span>
+              <span class="mono" id="val-uncore">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--chart-cpu)"></span>CPU SoC / Lainnya</span>
+              <span class="mono" id="val-pkgother">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-display)"></span><span>Layar (<span id="val-bright">--%</span>)</span></span>
+              <span class="mono" id="val-display">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-base)"></span>Board / RAM / SSD</span>
+              <span class="mono" id="val-base">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-bat)"></span>Daya Baterai (BAT1)</span>
+              <span class="mono" id="val-bat-w">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-loss)"></span>Rugi Adaptor AC→DC</span>
+              <span class="mono" id="val-loss">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--ink-soft)"></span>Total DC Sistem</span>
+              <span class="mono" id="val-dc-total">-- W</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface">
+          <div class="section-head">
+            <h2 class="section-title">Baterai &amp; Kesehatan</h2>
+            <span class="section-meta" id="bat-status">--</span>
+          </div>
+          <div class="bat-row">
+            <span class="bat-pct mono" id="bat-pct">--%</span>
+            <div class="bat-bar-wrap" aria-label="Persentase baterai">
+              <div class="bat-bar-fill" id="bat-bar" style="width:0%"></div>
+            </div>
+          </div>
+          <div class="kv-list">
+            <span class="kv-k">Mode pengisian</span><span class="kv-v" id="bat-mode">--</span>
+            <span class="kv-k">Kapasitas saat ini</span><span class="kv-v mono" id="bat-now">-- Wh</span>
+            <span class="kv-k">Kapasitas penuh / desain</span><span class="kv-v mono" id="bat-full">-- / -- Wh</span>
+            <span class="kv-k">Kesehatan baterai</span><span class="kv-v mono" id="bat-health">--%</span>
+            <span class="kv-k">Jumlah siklus</span><span class="kv-v mono" id="bat-cycles">--</span>
+            <span class="kv-k">Tegangan</span><span class="kv-v mono" id="bat-volt">-- V</span>
+            <span class="kv-k">Model sel</span><span class="kv-v mono" id="bat-model">--</span>
+            <span class="kv-k">Estimasi sisa</span><span class="kv-v mono" id="bat-eta">--</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-4">
+        <div class="kpi">
+          <div class="kpi-label">Energi Tercatat Hari Ini</div>
+          <div class="kpi-val mono" id="kpi-today-kwh">0,000 kWh</div>
+          <div class="kpi-note mono" id="kpi-today-wh">0,0 Wh · 00:00:00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Biaya Hari Ini</div>
+          <div class="kpi-val mono" id="kpi-today-rp">Rp 0</div>
+          <div class="kpi-note mono" id="kpi-today-avg">Rata-rata -- W</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Total Tercatat (DB)</div>
+          <div class="kpi-val mono" id="kpi-all-kwh">0,000 kWh</div>
+          <div class="kpi-note mono" id="kpi-all-samples">0 sampel</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Tarif PLN Aktif</div>
+          <div class="kpi-val mono" id="kpi-tariff">Rp 1.444,70</div>
+          <div class="kpi-note">per kWh (ubah di Setelan)</div>
+        </div>
+      </div>
+
+      <div class="surface">
+        <div class="section-head">
+          <h2 class="section-title">Grafik Daya Real-Time (Sampel Terakhir)</h2>
+          <div class="chart-legend">
+            <span><i class="swatch" style="background:var(--chart-line)"></i>Daya Colokan (W)</span>
+            <span><i class="swatch" style="background:var(--chart-cpu)"></i>CPU Package (W)</span>
+            <span class="mono" id="chart-stats">--</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <svg id="live-chart" viewBox="0 0 800 220" preserveAspectRatio="none" aria-label="Grafik daya listrik real-time"></svg>
+        </div>
+      </div>
+
+      <div class="note-box" id="sensor-note">
+        <strong>Catatan akurasi sensor:</strong> Saat dicolok charger dalam mode <em>Conservation / Long Life</em>,
+        <code>BAT1/power_now</code> bernilai 0 W karena baterai tidak diisi. WattKu otomatis menggunakan
+        <code>intel-rapl:0 (package-0)</code> + estimasi layar (<code>intel_backlight</code>) + baseline sistem, lalu dibagi
+        efisiensi adaptor AC→DC. Sensor <code>psys</code> diabaikan bila nilainya terlalu kecil (tidak merepresentasikan daya penuh laptop ini).
+      </div>
+    </section>
+
+    <!-- TAB 2: KALKULATOR PLN -->
+    <section class="panel" id="panel-calc" role="tabpanel">
+      <div class="preset-row" id="preset-chips" aria-label="Preset beban atau perangkat"></div>
+
+      <div class="grid-2">
+        <div class="surface">
+          <div class="section-head">
+            <h2 class="section-title">Parameter Hitung</h2>
+            <button id="btn-use-live" type="button">Pakai Daya Live</button>
+          </div>
+
+          <div class="field">
+            <label for="calc-watts"><span>Daya rata-rata (Watt)</span><span class="mono" id="lbl-calc-watts">25 W</span></label>
+            <input id="calc-watts" type="number" min="0" max="5000" step="0.5" value="25">
+            <input id="calc-watts-range" type="range" min="1" max="150" step="0.5" value="25">
+          </div>
+
+          <div class="field">
+            <label for="calc-hours"><span>Pemakaian per hari (jam)</span><span class="mono" id="lbl-calc-hours">8 jam</span></label>
+            <input id="calc-hours" type="number" min="0" max="24" step="0.5" value="8">
+            <input id="calc-hours-range" type="range" min="0.5" max="24" step="0.5" value="8">
+          </div>
+
+          <div class="field">
+            <label for="calc-days"><span>Hari pemakaian per bulan</span><span class="mono" id="lbl-calc-days">30 hari</span></label>
+            <input id="calc-days" type="number" min="1" max="31" step="1" value="30">
+          </div>
+
+          <div class="field">
+            <label for="calc-tariff-select"><span>Golongan tarif PLN</span></label>
+            <select id="calc-tariff-select"></select>
+          </div>
+
+          <div class="field">
+            <label for="calc-tariff"><span>Tarif listrik (Rp / kWh)</span></label>
+            <input id="calc-tariff" type="number" min="0" max="20000" step="0.01" value="1444.7">
+          </div>
+
+          <label class="checkbox-row">
+            <input id="calc-loss" type="checkbox">
+            <span>Tambahkan rugi adaptor AC→DC (efisiensi <span class="mono" id="lbl-calc-eff">85%</span>)</span>
+          </label>
+        </div>
+
+        <div class="surface">
+          <div class="section-head">
+            <h2 class="section-title">Hasil Estimasi Biaya</h2>
+            <span class="section-meta mono" id="calc-eff-watts">Daya hitung: 25,0 W</span>
+          </div>
+
+          <div class="result-hero">
+            <div class="label">Estimasi biaya per bulan</div>
+            <div class="amount mono" id="res-month">Rp 0</div>
+            <div class="section-meta mono" id="res-month-kwh">0,000 kWh / bulan</div>
+          </div>
+
+          <div class="kv-list" style="font-size:13.5px; gap:10px 14px;">
+            <span class="kv-k">Biaya per jam</span><span class="kv-v mono" id="res-hour">Rp 0</span>
+            <span class="kv-k">Biaya per hari</span><span class="kv-v mono" id="res-day">Rp 0</span>
+            <span class="kv-k">Biaya per minggu</span><span class="kv-v mono" id="res-week">Rp 0</span>
+            <span class="kv-k">Biaya per tahun</span><span class="kv-v mono" id="res-year">Rp 0</span>
+            <span class="kv-k">Konsumsi harian</span><span class="kv-v mono" id="res-kwh-day">0,000 kWh</span>
+            <span class="kv-k">Konsumsi tahunan</span><span class="kv-v mono" id="res-kwh-year">0,00 kWh</span>
+            <span class="kv-k">Estimasi emisi CO₂ / bulan</span><span class="kv-v mono" id="res-co2">0,00 kg</span>
+          </div>
+
+          <div class="note-box">
+            Nilai emisi menggunakan faktor perkiraan grid Indonesia (~0,85 kg CO₂/kWh). Tarif PLN dapat diedit bebas bila ada perubahan penyesuaian tarif.
+          </div>
+        </div>
+      </div>
+
+      <div class="surface">
+        <div class="section-head">
+          <h2 class="section-title">Perbandingan Cepat Skenario Laptop</h2>
+          <span class="section-meta">Memakai jam/hari &amp; tarif aktif di atas</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Skenario</th>
+                <th class="num">Daya (W)</th>
+                <th class="num">kWh / Bulan</th>
+                <th class="num">Biaya / Hari</th>
+                <th class="num">Biaya / Bulan</th>
+                <th class="num">Biaya / Tahun</th>
+              </tr>
+            </thead>
+            <tbody id="compare-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: RIWAYAT & SETELAN -->
+    <section class="panel" id="panel-history" role="tabpanel">
+      <div class="surface" style="margin-bottom:16px;">
+        <div class="section-head">
+          <h2 class="section-title">Riwayat Harian (30 Hari Terakhir)</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a class="btn" href="/api/export.csv?days=90" download="wattku-history.csv">Ekspor CSV</a>
+            <button id="btn-refresh-history" type="button">Muat Ulang</button>
+          </div>
+        </div>
+        <div class="daily-bars" id="daily-bars" aria-label="Grafik energi harian"></div>
+        <div class="table-wrap" style="margin-top:14px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Tanggal</th>
+                <th class="num">Durasi (jam)</th>
+                <th class="num">Rata-rata (W)</th>
+                <th class="num">Puncak (W)</th>
+                <th class="num">CPU Pkg (W)</th>
+                <th class="num">Energi (kWh)</th>
+                <th class="num">Biaya (Rp)</th>
+              </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="surface">
+          <div class="section-head">
+            <h2 class="section-title">Setelan Sensor &amp; Tarif Default</h2>
+          </div>
+          <form id="settings-form">
+            <div class="field">
+              <label for="set-tariff-id"><span>Golongan tarif default</span></label>
+              <select id="set-tariff-id"></select>
+            </div>
+            <div class="field">
+              <label for="set-tariff-rate"><span>Tarif default (Rp / kWh)</span></label>
+              <input id="set-tariff-rate" type="number" step="0.01" min="0" required>
+            </div>
+            <div class="grid-2" style="margin-bottom:0; gap:12px;">
+              <div class="field">
+                <label for="set-eff"><span>Efisiensi adaptor (0,5–1,0)</span></label>
+                <input id="set-eff" type="number" step="0.01" min="0.5" max="1.0" required>
+              </div>
+              <div class="field">
+                <label for="set-base"><span>Baseline sistem (W)</span></label>
+                <input id="set-base" type="number" step="0.1" min="0" max="50" required>
+              </div>
+              <div class="field">
+                <label for="set-dmin"><span>Layar min (W)</span></label>
+                <input id="set-dmin" type="number" step="0.1" min="0" max="20" required>
+              </div>
+              <div class="field">
+                <label for="set-dmax"><span>Layar maks (W)</span></label>
+                <input id="set-dmax" type="number" step="0.1" min="0" max="30" required>
+              </div>
+            </div>
+            <div class="field">
+              <label for="set-interval"><span>Interval simpan SQLite (detik)</span></label>
+              <input id="set-interval" type="number" step="1" min="1" max="60" required>
+            </div>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <button class="primary" type="submit">Simpan Setelan</button>
+              <button class="danger" id="btn-clear-db" type="button">Kosongkan Riwayat</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="surface">
+          <div class="section-head">
+            <h2 class="section-title">Informasi Penyimpanan &amp; Sensor</h2>
+          </div>
+          <div class="kv-list" style="gap:9px 12px;">
+            <span class="kv-k">Perangkat</span><span class="kv-v" id="info-model">--</span>
+            <span class="kv-k">Prosesor</span><span class="kv-v" id="info-cpu">--</span>
+            <span class="kv-k">Lokasi database</span><span class="kv-v mono" style="font-size:11.5px; word-break:break-all;" id="info-db">--</span>
+            <span class="kv-k">Ukuran database</span><span class="kv-v mono" id="info-db-size">-- KB</span>
+            <span class="kv-k">Total durasi terekam</span><span class="kv-v mono" id="info-all-hr">-- jam</span>
+            <span class="kv-k">Total biaya terekam</span><span class="kv-v mono" id="info-all-rp">Rp 0</span>
+          </div>
+          <div class="note-box">
+            <strong>Antarmuka lain yang tersedia di laptop ini:</strong><br>
+            Terminal: <code>wattku status</code> · <code>wattku watch</code> · <code>wattku calc --watts 25 --hours 8</code><br>
+            Desktop GUI (GTK3): <code>wattku gui</code> · Background logger: <code>wattku log</code>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const fmtRp = (n) => "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
+    const fmtRpExact = (n) => "Rp " + (Number(n) || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtTariff = (n) => {
+      const val = Number(n) || 0;
+      const hasDec = Math.abs(val - Math.round(val)) >= 0.005;
+      return "Rp " + val.toLocaleString("id-ID", {
+        minimumFractionDigits: hasDec ? 2 : 0,
+        maximumFractionDigits: hasDec ? 2 : 0,
+      });
+    };
+    const fmtNum = (n, d = 1) => (Number(n) || 0).toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
+    const formatDurationHMS = (totalSec) => {
+      const sec = Math.max(0, Math.floor(Number(totalSec) || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (v) => String(v).padStart(2, "0");
+      return `${pad(h)}:${pad(m)}:${pad(s)}`;
+    };
+    const localDateKey = (d = new Date()) => {
+      const pad = (v) => String(v).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    };
+
+    const todayTimer = {
+      baseSec: 0,
+      baseWh: 0,
+      syncedAtMs: 0,
+      active: false,
+      lastDateKey: localDateKey(),
+    };
+
+    function getDisplayedTodaySec() {
+      let sec = todayTimer.baseSec;
+      if (todayTimer.active && todayTimer.syncedAtMs > 0 && localDateKey() === todayTimer.lastDateKey) {
+        const elapsed = Math.min(5, Math.max(0, (performance.now() - todayTimer.syncedAtMs) / 1000));
+        sec += elapsed;
+      }
+      return sec;
+    }
+
+    function renderTodayDuration() {
+      $("kpi-today-wh").textContent = `${fmtNum(todayTimer.baseWh, 1)} Wh · ${formatDurationHMS(getDisplayedTodaySec())}`;
+    }
+
+    function syncTodayTimer(t, fallbackActive) {
+      const incomingSec = Number(t.today_duration_sec ?? ((Number(t.today_hours) || 0) * 3600));
+      const active = typeof t.live_ticking === "boolean" ? t.live_ticking : Boolean(fallbackActive);
+      const dateKey = localDateKey();
+      const currentDisplayed = getDisplayedTodaySec();
+      const isReset = incomingSec < todayTimer.baseSec - 5 || dateKey !== todayTimer.lastDateKey;
+      if (!isReset && active && todayTimer.active && incomingSec < currentDisplayed && (currentDisplayed - incomingSec) < 2) {
+        todayTimer.baseSec = currentDisplayed;
+      } else {
+        todayTimer.baseSec = Math.max(0, incomingSec);
+      }
+      todayTimer.baseWh = Number(t.today_wh) || 0;
+      todayTimer.active = active;
+      todayTimer.syncedAtMs = performance.now();
+      todayTimer.lastDateKey = dateKey;
+      renderTodayDuration();
+    }
+
+    let state = {
+      config: null,
+      tariffs: [],
+      presets: [],
+      latest: null,
+      series: [],
+      loggingEnabled: true,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function toast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    // Theme
+    function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      localStorage.setItem("wattku-theme", theme);
+      $("btn-theme").textContent = theme === "dark" ? "Tema Terang" : "Tema Gelap";
+    }
+    const savedTheme = localStorage.getItem("wattku-theme") ||
+      (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    applyTheme(savedTheme);
+    $("btn-theme").addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      applyTheme(next);
+      renderChart(state.series);
+    });
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll(".tab-btn").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "panel-" + target));
+        if (target === "history") loadHistory();
+        if (target === "live") renderChart(state.series);
+      });
+    });
+
+    function renderLive(data) {
+      const s = data.sample;
+      if (!s) return;
+      state.latest = s;
+      if (Array.isArray(data.series)) state.series = data.series;
+      if (data.config) state.config = data.config;
+      if (typeof data.logging_enabled === "boolean") state.loggingEnabled = data.logging_enabled;
+
+      $("wall-w").textContent = fmtNum(s.wall_w, 1);
+      $("hero-eff").textContent = s.source_mode === "battery"
+        ? "Mode baterai (DC langsung)"
+        : `Efisiensi adaptor ${Math.round(s.adapter_efficiency * 100)}%`;
+      $("hero-cost-hr").textContent = s.source_mode === "battery"
+        ? "Rp 0,00/jam (DC)"
+        : `${fmtRpExact(s.cost_rp_per_hour)}/jam`;
+      const projMo = (s.wall_w / 1000) * 8 * 30 * s.tariff_rp_per_kwh;
+      $("hero-proj-mo").textContent = `${fmtRp(projMo)}/bln`;
+      $("hero-cpu").textContent = `${fmtNum(s.cpu_pct, 1)}%`;
+      $("hero-ram").textContent = `${fmtNum(s.ram_pct, 0)}%`;
+
+      $("source-text").textContent = s.source_label;
+      $("source-dot").className = "dot " + (s.source_mode === "battery" ? "warn" : "live");
+
+      $("logger-text").textContent = state.loggingEnabled ? "Logger Aktif" : "Logger Dijeda";
+      $("logger-dot").className = "dot " + (state.loggingEnabled ? "live" : "warn");
+
+      // Breakdown
+      const pkgOther = Math.max(0, (s.pkg_w || 0) - (s.core_w || 0) - (s.uncore_w || 0));
+      $("val-core").textContent = `${fmtNum(s.core_w, 2)} W`;
+      $("val-uncore").textContent = `${fmtNum(s.uncore_w, 2)} W`;
+      $("val-pkgother").textContent = `${fmtNum(pkgOther, 2)} W`;
+      $("val-bright").textContent = `${fmtNum(s.brightness_pct, 0)}%`;
+      $("val-display").textContent = `${fmtNum(s.display_w, 2)} W`;
+      $("val-base").textContent = `${fmtNum(s.baseline_w, 1)} W`;
+      $("val-bat-w").textContent = `${fmtNum(s.bat_power_w, 2)} W`;
+      $("val-loss").textContent = `${fmtNum(s.adapter_loss_w, 2)} W`;
+      $("val-dc-total").textContent = `${fmtNum(s.dc_total_w, 2)} W`;
+
+      const chargeAdd = s.source_mode === "charging" ? s.bat_power_w : 0;
+      const sum = Math.max(0.1, s.core_w + s.uncore_w + pkgOther + s.display_w + s.baseline_w + chargeAdd + s.adapter_loss_w);
+      $("seg-core").style.width = `${(s.core_w / sum) * 100}%`;
+      $("seg-uncore").style.width = `${(s.uncore_w / sum) * 100}%`;
+      $("seg-pkgother").style.width = `${(pkgOther / sum) * 100}%`;
+      $("seg-display").style.width = `${(s.display_w / sum) * 100}%`;
+      $("seg-base").style.width = `${(s.baseline_w / sum) * 100}%`;
+      $("seg-bat").style.width = `${(chargeAdd / sum) * 100}%`;
+      $("seg-loss").style.width = `${(s.adapter_loss_w / sum) * 100}%`;
+
+      // Battery
+      $("bat-status").textContent = s.bat_status;
+      $("bat-pct").textContent = `${s.bat_pct}%`;
+      $("bat-bar").style.width = `${Math.max(0, Math.min(100, s.bat_pct))}%`;
+      $("bat-mode").textContent = s.bat_charge_type;
+      $("bat-now").textContent = `${fmtNum(s.bat_energy_now_wh, 2)} Wh`;
+      $("bat-full").textContent = `${fmtNum(s.bat_energy_full_wh, 2)} / ${fmtNum(s.bat_energy_design_wh, 2)} Wh`;
+      $("bat-health").textContent = `${fmtNum(s.bat_health_pct, 1)}%`;
+      $("bat-cycles").textContent = `${s.bat_cycle_count}`;
+      $("bat-volt").textContent = `${fmtNum(s.bat_voltage_v, 2)} V`;
+      $("bat-model").textContent = `${s.bat_model} (${s.bat_manufacturer})`;
+      $("bat-eta").textContent = s.bat_eta_hours != null ? `${fmtNum(s.bat_eta_hours, 1)} jam` : "Stabil (AC)";
+
+      // Totals
+      if (data.totals) {
+        const t = data.totals;
+        $("kpi-today-kwh").textContent = `${fmtNum(t.today_kwh, 3)} kWh`;
+        syncTodayTimer(t, state.loggingEnabled);
+        $("kpi-today-rp").textContent = fmtRp(t.today_rp);
+        $("kpi-today-avg").textContent = `Rata-rata ${fmtNum(t.today_avg_wall_w, 1)} W`;
+        $("kpi-all-kwh").textContent = `${fmtNum(t.all_kwh, 3)} kWh`;
+        $("kpi-all-samples").textContent = `${t.total_samples.toLocaleString("id-ID")} sampel`;
+        $("info-db").textContent = t.db_path;
+        $("info-db-size").textContent = `${fmtNum(t.db_size_kb, 1)} KB`;
+        $("info-all-hr").textContent = `${fmtNum(t.all_hours, 2)} jam`;
+        $("info-all-rp").textContent = fmtRp(t.all_rp);
+      }
+      $("kpi-tariff").textContent = fmtTariff(s.tariff_rp_per_kwh);
+
+      renderChart(state.series);
+    }
+
+    function renderChart(series) {
+      const svg = $("live-chart");
+      if (!series || series.length < 2) {
+        svg.innerHTML = `<text x="400" y="110" text-anchor="middle" fill="var(--ink-soft)" font-size="13">Menunggu sampel grafik berikutnya…</text>`;
+        $("chart-stats").textContent = "";
+        return;
+      }
+      const W = 800, H = 220, padL = 44, padR = 14, padT = 16, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const walls = series.map((d) => Number(d.wall_w) || 0);
+      const pkgs = series.map((d) => Number(d.pkg_w) || 0);
+      const maxVal = Math.max(15, Math.ceil(Math.max(...walls, ...pkgs) / 10) * 10);
+      const avgWall = walls.reduce((a, b) => a + b, 0) / walls.length;
+      const minWall = Math.min(...walls);
+      const peakWall = Math.max(...walls);
+
+      $("chart-stats").textContent = `Min ${fmtNum(minWall, 1)} · Avg ${fmtNum(avgWall, 1)} · Max ${fmtNum(peakWall, 1)} W`;
+
+      const x = (i) => padL + (i / (series.length - 1)) * plotW;
+      const y = (v) => padT + plotH - (Math.min(maxVal, Math.max(0, v)) / maxVal) * plotH;
+
+      let grid = "";
+      for (let step = 0; step <= 4; step++) {
+        const val = (maxVal / 4) * step;
+        const yy = y(val);
+        grid += `<line x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}" stroke="var(--chart-grid)" stroke-width="1"/>`;
+        grid += `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="var(--ink-soft)" font-family="var(--mono)">${Math.round(val)}</text>`;
+      }
+
+      const wallPts = walls.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+      const pkgPts = pkgs.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+      const areaD = `M ${padL},${padT + plotH} L ${wallPts.join(" L ")} L ${x(walls.length - 1).toFixed(1)},${padT + plotH} Z`;
+      const avgY = y(avgWall).toFixed(1);
+
+      const firstTime = new Date(series[0].ts * 1000).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const lastTime = new Date(series[series.length - 1].ts * 1000).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+      svg.innerHTML = `
+        ${grid}
+        <line x1="${padL}" y1="${avgY}" x2="${W - padR}" y2="${avgY}" stroke="var(--ink-soft)" stroke-dasharray="4 4" stroke-width="1"/>
+        <path d="${areaD}" fill="var(--chart-area)"/>
+        <polyline points="${pkgPts.join(" ")}" fill="none" stroke="var(--chart-cpu)" stroke-width="1.6" stroke-linejoin="round" opacity="0.85"/>
+        <polyline points="${wallPts.join(" ")}" fill="none" stroke="var(--chart-line)" stroke-width="2.2" stroke-linejoin="round"/>
+        <text x="${padL}" y="${H - 6}" font-size="11" fill="var(--ink-soft)" font-family="var(--mono)">${firstTime}</text>
+        <text x="${W - padR}" y="${H - 6}" text-anchor="end" font-size="11" fill="var(--ink-soft)" font-family="var(--mono)">${lastTime}</text>
+      `;
+    }
+
+    // Calculator
+    function runCalcLocal() {
+      const watts = Math.max(0, Number($("calc-watts").value) || 0);
+      const hours = Math.max(0, Math.min(24, Number($("calc-hours").value) || 0));
+      const days = Math.max(0, Math.min(31, Number($("calc-days").value) || 0));
+      const tariff = Math.max(0, Number($("calc-tariff").value) || 0);
+      const withLoss = $("calc-loss").checked;
+      const eff = state.config ? Number(state.config.adapter_efficiency) : 0.85;
+      const co2Factor = state.config ? Number(state.config.co2_kg_per_kwh) : 0.85;
+
+      $("lbl-calc-watts").textContent = `${fmtNum(watts, 1)} W`;
+      $("lbl-calc-hours").textContent = `${fmtNum(hours, 1)} jam`;
+      $("lbl-calc-days").textContent = `${days} hari`;
+      $("lbl-calc-eff").textContent = `${Math.round(eff * 100)}%`;
+
+      const effW = withLoss ? watts / eff : watts;
+      const kwhDay = (effW * hours) / 1000;
+      const kwhWeek = kwhDay * Math.min(7, days);
+      const kwhMonth = kwhDay * days;
+      const kwhYear = kwhMonth * 12;
+
+      $("calc-eff-watts").textContent = `Daya hitung: ${fmtNum(effW, 1)} W`;
+      $("res-month").textContent = fmtRp(kwhMonth * tariff);
+      $("res-month-kwh").textContent = `${fmtNum(kwhMonth, 3)} kWh / bulan`;
+      $("res-hour").textContent = fmtRpExact((effW / 1000) * tariff);
+      $("res-day").textContent = fmtRp(kwhDay * tariff);
+      $("res-week").textContent = fmtRp(kwhWeek * tariff);
+      $("res-year").textContent = fmtRp(kwhYear * tariff);
+      $("res-kwh-day").textContent = `${fmtNum(kwhDay, 3)} kWh`;
+      $("res-kwh-year").textContent = `${fmtNum(kwhYear, 2)} kWh`;
+      $("res-co2").textContent = `${fmtNum(kwhMonth * co2Factor, 2)} kg`;
+
+      // Comparison rows
+      const scenarios = [
+        { name: "Idle / Membaca", w: 9 },
+        { name: "Mengetik / Browser", w: 16 },
+        { name: "Coding / AI Agent", w: 26 },
+        { name: "Build / Tes Berat", w: 42 },
+        { name: "Batas Adaptor 65W", w: 65 },
+      ];
+      $("compare-body").innerHTML = scenarios.map((sc) => {
+        const sw = withLoss ? sc.w / eff : sc.w;
+        const mKwh = (sw * hours * days) / 1000;
+        const dRp = (sw * hours / 1000) * tariff;
+        const mRp = mKwh * tariff;
+        return `
+          <tr>
+            <td>${sc.name}</td>
+            <td class="num mono">${fmtNum(sw, 1)}</td>
+            <td class="num mono">${fmtNum(mKwh, 3)}</td>
+            <td class="num mono">${fmtRp(dRp)}</td>
+            <td class="num mono"><strong>${fmtRp(mRp)}</strong></td>
+            <td class="num mono">${fmtRp(mRp * 12)}</td>
+          </tr>`;
+      }).join("");
+    }
+
+    function bindCalcInputs() {
+      $("calc-watts").addEventListener("input", () => {
+        $("calc-watts-range").value = Math.min(150, Number($("calc-watts").value) || 1);
+        runCalcLocal();
+      });
+      $("calc-watts-range").addEventListener("input", () => {
+        $("calc-watts").value = $("calc-watts-range").value;
+        runCalcLocal();
+      });
+      $("calc-hours").addEventListener("input", () => {
+        $("calc-hours-range").value = $("calc-hours").value;
+        runCalcLocal();
+      });
+      $("calc-hours-range").addEventListener("input", () => {
+        $("calc-hours").value = $("calc-hours-range").value;
+        runCalcLocal();
+      });
+      ["calc-days", "calc-tariff", "calc-loss"].forEach((id) => {
+        $(id).addEventListener("input", runCalcLocal);
+        $(id).addEventListener("change", runCalcLocal);
+      });
+      $("calc-tariff").addEventListener("input", () => {
+        const rate = Number($("calc-tariff").value);
+        const match = state.tariffs.find((x) => x.id !== "custom" && Math.abs(x.rate - rate) < 0.005);
+        $("calc-tariff-select").value = match ? match.id : "custom";
+        runCalcLocal();
+      });
+      $("calc-tariff-select").addEventListener("change", (e) => {
+        const t = state.tariffs.find((x) => x.id === e.target.value);
+        if (t && t.id !== "custom") {
+          $("calc-tariff").value = t.rate;
+          runCalcLocal();
+        }
+      });
+      $("btn-use-live").addEventListener("click", () => {
+        if (!state.latest) return;
+        $("calc-watts").value = state.latest.wall_w;
+        $("calc-watts-range").value = Math.min(150, state.latest.wall_w);
+        $("calc-loss").checked = false; // wall_w already includes adapter loss
+        runCalcLocal();
+        toast(`Menggunakan daya live: ${fmtNum(state.latest.wall_w, 1)} W`);
+      });
+    }
+
+    function renderHistory(daily) {
+      const bars = $("daily-bars");
+      const body = $("history-body");
+      if (!daily || daily.length === 0) {
+        bars.innerHTML = `<div style="color:var(--ink-soft); font-size:12.5px; padding-bottom:12px;">Belum ada data harian tersimpan.</div>`;
+        body.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--ink-soft);">Belum ada riwayat. Biarkan WattKu berjalan beberapa menit.</td></tr>`;
+        return;
+      }
+      const asc = [...daily].reverse();
+      const maxWh = Math.max(0.05, ...asc.map((d) => d.total_wh));
+      bars.innerHTML = asc.map((d) => {
+        const pct = Math.max(3, (d.total_wh / maxWh) * 100);
+        return `
+          <div class="daily-col" title="${d.day}: ${fmtNum(d.total_kwh, 3)} kWh (${fmtRp(d.total_rp)})">
+            <div class="daily-bar" style="height:${pct.toFixed(1)}%"></div>
+            <span class="daily-lbl">${d.day.slice(5)}</span>
+          </div>`;
+      }).join("");
+
+      body.innerHTML = daily.map((d) => `
+        <tr>
+          <td class="mono">${d.day}</td>
+          <td class="num mono">${fmtNum(d.duration_hours, 2)}</td>
+          <td class="num mono">${fmtNum(d.avg_wall_w, 1)}</td>
+          <td class="num mono">${fmtNum(d.max_wall_w, 1)}</td>
+          <td class="num mono">${fmtNum(d.avg_pkg_w, 1)}</td>
+          <td class="num mono">${fmtNum(d.total_kwh, 4)}</td>
+          <td class="num mono"><strong>${fmtRp(d.total_rp)}</strong></td>
+        </tr>`).join("");
+    }
+
+    async function loadHistory() {
+      const res = await fetch("/api/history?days=30");
+      if (!res.ok) return;
+      const data = await res.json();
+      renderHistory(data.daily);
+    }
+
+    function populateSettings(cfg, tariffs) {
+      const selCalc = $("calc-tariff-select");
+      const selSet = $("set-tariff-id");
+      const opts = tariffs.map((t) => `<option value="${t.id}">${t.label} — ${fmtTariff(t.rate)}</option>`).join("");
+      selCalc.innerHTML = opts;
+      selSet.innerHTML = opts;
+
+      selCalc.value = cfg.tariff_id;
+      $("calc-tariff").value = cfg.tariff_rp_per_kwh;
+
+      selSet.value = cfg.tariff_id;
+      $("set-tariff-rate").value = cfg.tariff_rp_per_kwh;
+      $("set-eff").value = cfg.adapter_efficiency;
+      $("set-base").value = cfg.baseline_w;
+      $("set-dmin").value = cfg.display_min_w;
+      $("set-dmax").value = cfg.display_max_w;
+      $("set-interval").value = cfg.log_interval_sec;
+    }
+
+    $("set-tariff-id").addEventListener("change", (e) => {
+      const t = state.tariffs.find((x) => x.id === e.target.value);
+      if (t && t.id !== "custom") $("set-tariff-rate").value = t.rate;
+    });
+
+    $("set-tariff-rate").addEventListener("input", () => {
+      const rate = Number($("set-tariff-rate").value);
+      const match = state.tariffs.find((x) => x.id !== "custom" && Math.abs(x.rate - rate) < 0.005);
+      $("set-tariff-id").value = match ? match.id : "custom";
+    });
+
+    $("settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const rate = Number($("set-tariff-rate").value);
+      if (!Number.isFinite(rate) || rate < 0) {
+        toast("Tarif per kWh tidak valid.");
+        return;
+      }
+      const match = state.tariffs.find((x) => x.id !== "custom" && Math.abs(x.rate - rate) < 0.005);
+      const tariffId = match ? match.id : "custom";
+      const payload = {
+        tariff_id: tariffId,
+        tariff_rp_per_kwh: rate,
+        adapter_efficiency: Number($("set-eff").value),
+        baseline_w: Number($("set-base").value),
+        display_min_w: Number($("set-dmin").value),
+        display_max_w: Number($("set-dmax").value),
+        log_interval_sec: Number($("set-interval").value),
+      };
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const c = data.config;
+        state.config = c;
+        $("set-tariff-id").value = c.tariff_id;
+        $("set-tariff-rate").value = c.tariff_rp_per_kwh;
+        $("set-eff").value = c.adapter_efficiency;
+        $("set-base").value = c.baseline_w;
+        $("set-dmin").value = c.display_min_w;
+        $("set-dmax").value = c.display_max_w;
+        $("set-interval").value = c.log_interval_sec;
+        $("calc-tariff-select").value = c.tariff_id;
+        $("calc-tariff").value = c.tariff_rp_per_kwh;
+        $("kpi-tariff").textContent = fmtTariff(c.tariff_rp_per_kwh);
+        if (state.latest) {
+          state.latest.tariff_rp_per_kwh = c.tariff_rp_per_kwh;
+          const isBillable = state.latest.source_mode !== "battery" && state.latest.ac_online;
+          state.latest.cost_rp_per_hour = isBillable ? (state.latest.wall_w / 1000) * c.tariff_rp_per_kwh : 0;
+          $("hero-cost-hr").textContent = isBillable
+            ? `${fmtRpExact(state.latest.cost_rp_per_hour)}/jam`
+            : "Rp 0,00/jam (DC)";
+          const projMo = (state.latest.wall_w / 1000) * 8 * 30 * c.tariff_rp_per_kwh;
+          $("hero-proj-mo").textContent = `${fmtRp(projMo)}/bln`;
+        }
+        runCalcLocal();
+        toast(`Setelan disimpan (${fmtTariff(c.tariff_rp_per_kwh)}/kWh).`);
+      } else {
+        toast("Gagal menyimpan setelan.");
+      }
+    });
+
+    $("btn-refresh-history").addEventListener("click", async () => {
+      await loadHistory();
+      toast("Riwayat diperbarui.");
+    });
+
+    $("btn-logger").addEventListener("click", async () => {
+      const res = await fetch("/api/logger/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !state.loggingEnabled }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        state.loggingEnabled = d.logging_enabled;
+        todayTimer.baseSec = getDisplayedTodaySec();
+        todayTimer.active = Boolean(d.logging_enabled && !d.standby);
+        todayTimer.syncedAtMs = performance.now();
+        renderTodayDuration();
+        $("logger-text").textContent = d.logging_enabled ? "Logger Aktif" : "Logger Dijeda";
+        $("logger-dot").className = "dot " + (d.logging_enabled ? "live" : "warn");
+        toast(d.logging_enabled ? "Logger dilanjutkan." : "Logger dijeda.");
+      }
+    });
+
+    $("btn-clear-db").addEventListener("click", async () => {
+      if (!confirm("Hapus semua sampel riwayat di database lokal WattKu?")) return;
+      const res = await fetch("/api/history/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        state.series = [];
+        renderHistory([]);
+        renderChart([]);
+        if (data.totals) {
+          const t = data.totals;
+          $("kpi-today-kwh").textContent = `${fmtNum(t.today_kwh, 3)} kWh`;
+          syncTodayTimer(t, state.loggingEnabled);
+          $("kpi-today-rp").textContent = fmtRp(t.today_rp);
+          $("kpi-today-avg").textContent = `Rata-rata ${fmtNum(t.today_avg_wall_w, 1)} W`;
+          $("kpi-all-kwh").textContent = `${fmtNum(t.all_kwh, 3)} kWh`;
+          $("kpi-all-samples").textContent = `${t.total_samples.toLocaleString("id-ID")} sampel`;
+          $("info-db-size").textContent = `${fmtNum(t.db_size_kb, 1)} KB`;
+          $("info-all-hr").textContent = `${fmtNum(t.all_hours, 2)} jam`;
+          $("info-all-rp").textContent = fmtRp(t.all_rp);
+        }
+        toast("Riwayat berhasil dikosongkan.");
+      }
+    });
+
+    async function bootstrap() {
+      const res = await fetch("/api/bootstrap");
+      const data = await res.json();
+      state.tariffs = data.tariffs || [];
+      state.presets = data.presets || [];
+      state.config = data.config;
+      state.loggingEnabled = data.logging_enabled;
+
+      const sys = data.system || {};
+      $("sys-subtitle").textContent = `${sys.model_display || "Linux Laptop"} · ${sys.cpu_model || ""}`;
+      $("info-model").textContent = `${sys.model_display || "-"} (${sys.product || ""})`;
+      $("info-cpu").textContent = `${sys.cpu_model || "-"} (${sys.cpu_count || "-"} thread)`;
+
+      populateSettings(data.config, state.tariffs);
+
+      // Preset chips
+      $("preset-chips").innerHTML = state.presets.map((p) =>
+        `<button type="button" class="chip" data-id="${p.id}" title="${p.note}">${p.label} (${p.watts} W)</button>`
+      ).join("");
+      document.querySelectorAll(".chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          document.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+          chip.classList.add("active");
+          const p = state.presets.find((x) => x.id === chip.dataset.id);
+          if (p) {
+            $("calc-watts").value = p.watts;
+            $("calc-watts-range").value = Math.min(150, p.watts);
+            $("calc-hours").value = p.hours;
+            $("calc-hours-range").value = p.hours;
+            runCalcLocal();
+          }
+        });
+      });
+
+      bindCalcInputs();
+      renderLive(data);
+      renderHistory(data.daily);
+      runCalcLocal();
+
+      // Tick Energi Tercatat Hari Ini clock every 1s
+      setInterval(() => {
+        if (!document.hidden && todayTimer.active) renderTodayDuration();
+      }, 1000);
+
+      // Poll live updates every 2s
+      const pollLive = async () => {
+        if (document.hidden) return;
+        try {
+          const r = await fetch("/api/live");
+          if (r.ok) renderLive(await r.json());
+        } catch (_) { /* ignore transient */ }
+      };
+      setInterval(pollLive, 2000);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) pollLive();
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
