@@ -81,6 +81,7 @@ class AppState:
                 "uncore_w": s.uncore_w,
                 "dram_w": s.dram_w,
                 "dgpu_w": s.dgpu_w,
+                "psys_w": s.psys_raw_w if s.psys_used else 0.0,
                 "bat_w": s.bat_power_w,
                 "display_w": s.display_w,
                 "baseline_w": s.baseline_w,
@@ -90,6 +91,8 @@ class AppState:
                 "bat_pct": s.bat_pct,
                 "cpu_pct": s.cpu_pct,
                 "ram_pct": s.ram_pct,
+                "cpu_temp_c": s.cpu_temp_c,
+                "dgpu_temp_c": s.dgpu_temp_c,
                 "energy_wh_delta": s.energy_wh_delta,
                 "cost_rp_delta": s.cost_rp_delta,
             }

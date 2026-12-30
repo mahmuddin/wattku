@@ -20,7 +20,7 @@ import sqlite3
 import subprocess
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone as dt_timezone
 from pathlib import Path
 from typing import Any
@@ -37,6 +37,11 @@ POWER_SUPPLY_DIR = Path("/sys/class/power_supply")
 RAPL_BASE = Path("/sys/class/powercap")
 BACKLIGHT_BASE = Path("/sys/class/backlight")
 DRM_BASE = Path("/sys/class/drm")
+HWMON_BASE = Path("/sys/class/hwmon")
+THERMAL_BASE = Path("/sys/class/thermal")
+LEDS_BASE = Path("/sys/class/leds")
+CPU_BASE = Path("/sys/devices/system/cpu")
+PLATFORM_PROFILE_PATH = Path("/sys/firmware/acpi/platform_profile")
 
 MAX_INTEGRATION_DT_SEC = 30.0
 CO2_KG_PER_KWH = 0.85  # Approximate Indonesia grid emission factor
@@ -464,11 +469,11 @@ def _find_backlight_path() -> Path | None:
     return candidates[0] if candidates else None
 
 
-def _find_amdgpu_power_sensors() -> list[tuple[str, Path]]:
-    """Return list of (gpu_label, power1_average_or_input_path) for AMD dGPUs via hwmon."""
-    sensors: list[tuple[str, Path]] = []
+def _find_amdgpu_devices() -> list[dict[str, Any]]:
+    """Return list of AMD GPU descriptors with hwmon power/temp/util paths."""
+    devices: list[dict[str, Any]] = []
     if not DRM_BASE.exists():
-        return sensors
+        return devices
     seen: set[Path] = set()
     for card in sorted(DRM_BASE.iterdir()):
         if not card.name.startswith("card") or "-" in card.name:
@@ -485,18 +490,82 @@ def _find_amdgpu_power_sensors() -> list[tuple[str, Path]]:
                 if p.exists() and p not in seen:
                     seen.add(p)
                     label = _read_text(card / "device" / "product_name") or "AMD Radeon GPU"
-                    sensors.append((label.strip(), p))
+                    devices.append({
+                        "label": label.strip(),
+                        "card": card,
+                        "hwmon": hm,
+                        "power_path": p,
+                    })
                     break
-    return sensors
+    return devices
 
 
-def _query_nvidia_smi() -> tuple[str, float] | None:
-    """Query NVIDIA GPU name and total power draw in watts via nvidia-smi, or None."""
+def _find_nvidia_drm_cards() -> list[Path]:
+    """Return DRM card paths whose PCI vendor is NVIDIA (0x10de)."""
+    cards: list[Path] = []
+    if not DRM_BASE.exists():
+        return cards
+    for card in sorted(DRM_BASE.iterdir()):
+        if not card.name.startswith("card") or "-" in card.name:
+            continue
+        vendor = (_read_text(card / "device" / "vendor") or "").strip().lower()
+        if vendor == "0x10de":
+            cards.append(card)
+    return cards
+
+
+def _is_drm_card_suspended(card: Path) -> bool:
+    status = (_read_text(card / "device" / "power" / "runtime_status") or "").strip().lower()
+    return status == "suspended"
+
+
+def _find_igpu_drm_card() -> Path | None:
+    """Return Intel iGPU DRM card path exposing gt_cur_freq_mhz."""
+    if not DRM_BASE.exists():
+        return None
+    for card in sorted(DRM_BASE.iterdir()):
+        if not card.name.startswith("card") or "-" in card.name:
+            continue
+        if (card / "gt_cur_freq_mhz").exists():
+            return card
+    return None
+
+
+def _find_usbc_pd_paths() -> list[Path]:
+    """Return power_supply entries for USB / USB-C Power Delivery."""
+    paths: list[Path] = []
+    if not POWER_SUPPLY_DIR.exists():
+        return paths
+    for entry in sorted(POWER_SUPPLY_DIR.iterdir()):
+        t = (_read_text(entry / "type") or "").strip().lower()
+        if t in ("usb", "usb_pd", "usb_c"):
+            paths.append(entry)
+    return paths
+
+
+def _find_kbd_backlight_path() -> Path | None:
+    """Return sysfs LED path for keyboard backlight if present."""
+    if not LEDS_BASE.exists():
+        return None
+    for entry in sorted(LEDS_BASE.iterdir()):
+        n = entry.name.lower()
+        if "kbd_backlight" in n or "keyboard" in n:
+            if (entry / "brightness").exists() and (entry / "max_brightness").exists():
+                return entry
+    return None
+
+
+def _query_nvidia_smi() -> dict[str, Any] | None:
+    """Query NVIDIA GPU power, temp, utilization, pstate, and graphics clock in one call."""
     if not shutil.which("nvidia-smi"):
         return None
     try:
         res = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,power.draw", "--format=csv,noheader,nounits"],
+            [
+                "nvidia-smi",
+                "--query-gpu=name,power.draw,temperature.gpu,utilization.gpu,utilization.memory,pstate,clocks.current.graphics",
+                "--format=csv,noheader,nounits",
+            ],
             capture_output=True,
             text=True,
             timeout=1.5,
@@ -508,6 +577,11 @@ def _query_nvidia_smi() -> tuple[str, float] | None:
         return None
     names: list[str] = []
     total_w = 0.0
+    max_temp: float | None = None
+    max_util: float | None = None
+    max_mem: float | None = None
+    pstate = ""
+    clock_mhz: int | None = None
     for line in res.stdout.strip().splitlines():
         parts = [p.strip() for p in line.split(",")]
         if not parts:
@@ -518,10 +592,223 @@ def _query_nvidia_smi() -> tuple[str, float] | None:
             val = _safe_float(parts[1], -1.0)
             if val >= 0.0:
                 total_w += val
+        if len(parts) >= 3:
+            t = _safe_float(parts[2], -999.0)
+            if -50.0 < t < 150.0:
+                max_temp = t if max_temp is None else max(max_temp, t)
+        if len(parts) >= 4:
+            u = _safe_float(parts[3], -1.0)
+            if 0.0 <= u <= 100.0:
+                max_util = u if max_util is None else max(max_util, u)
+        if len(parts) >= 5:
+            m = _safe_float(parts[4], -1.0)
+            if 0.0 <= m <= 100.0:
+                max_mem = m if max_mem is None else max(max_mem, m)
+        if len(parts) >= 6 and not pstate and parts[5] not in ("", "[N/A]", "N/A"):
+            pstate = parts[5]
+        if len(parts) >= 7 and clock_mhz is None:
+            c = _safe_float(parts[6], -1.0)
+            if c >= 0.0:
+                clock_mhz = int(round(c))
     if not names:
         return None
     label = names[0] if len(names) == 1 else f"{names[0]} (+{len(names) - 1})"
-    return label, round(total_w, 2)
+    return {
+        "name": label,
+        "power_w": round(total_w, 2),
+        "temp_c": round(max_temp, 1) if max_temp is not None else None,
+        "util_pct": round(max_util, 1) if max_util is not None else None,
+        "mem_pct": round(max_mem, 1) if max_mem is not None else None,
+        "pstate": pstate,
+        "clock_mhz": clock_mhz,
+    }
+
+
+def _read_cpu_freq_and_profile() -> dict[str, Any]:
+    """Read live CPU clock (avg/max MHz), governor, EPP, turbo status, and platform profile."""
+    freqs_khz: list[int] = []
+    if CPU_BASE.exists():
+        for entry in CPU_BASE.iterdir():
+            name = entry.name
+            if not name.startswith("cpu") or not name[3:].isdigit():
+                continue
+            val = _read_int(entry / "cpufreq" / "scaling_cur_freq")
+            if val and val > 0:
+                freqs_khz.append(val)
+    avg_mhz = int(round((sum(freqs_khz) / len(freqs_khz)) / 1000.0)) if freqs_khz else 0
+    max_mhz = int(round(max(freqs_khz) / 1000.0)) if freqs_khz else 0
+
+    cpu0_cpufreq = CPU_BASE / "cpu0" / "cpufreq"
+    governor = _read_text(cpu0_cpufreq / "scaling_governor") or ""
+    epp = _read_text(cpu0_cpufreq / "energy_performance_preference") or ""
+
+    turbo: bool | None = None
+    no_turbo = _read_int(CPU_BASE / "intel_pstate" / "no_turbo")
+    if no_turbo is not None:
+        turbo = no_turbo == 0
+    else:
+        boost = _read_int(CPU_BASE / "cpufreq" / "boost")
+        if boost is not None:
+            turbo = boost == 1
+
+    platform_profile = _read_text(PLATFORM_PROFILE_PATH) or ""
+    return {
+        "avg_mhz": avg_mhz,
+        "max_mhz": max_mhz,
+        "governor": governor,
+        "epp": epp,
+        "turbo": turbo,
+        "platform_profile": platform_profile,
+    }
+
+
+def _read_hwmon_temps_and_fans() -> tuple[list[dict[str, Any]], list[dict[str, Any]], float | None, float | None]:
+    """Read categorized component temperatures and fan speeds from /sys/class/hwmon."""
+    temps: list[dict[str, Any]] = []
+    fans: list[dict[str, Any]] = []
+    cpu_temp_c: float | None = None
+    nvme_temp_c: float | None = None
+    seen_ids: set[str] = set()
+
+    def _add_temp(tid: str, label: str, temp_c: float, source: str) -> None:
+        if tid in seen_ids or not (-20.0 <= temp_c <= 140.0):
+            return
+        seen_ids.add(tid)
+        temps.append({
+            "id": tid,
+            "label": label,
+            "temp_c": round(temp_c, 1),
+            "source": source,
+        })
+
+    if HWMON_BASE.exists():
+        for hm in sorted(HWMON_BASE.iterdir()):
+            hname = (_read_text(hm / "name") or "").strip()
+            hlow = hname.lower()
+
+            # Fans
+            for fan_in in sorted(hm.glob("fan*_input")):
+                rpm = _read_int(fan_in)
+                if rpm is None or rpm < 0:
+                    continue
+                idx = fan_in.name.replace("fan", "").replace("_input", "")
+                label = _read_text(hm / f"fan{idx}_label") or f"Fan {idx}"
+                max_rpm = _read_int(hm / f"fan{idx}_max")
+                fans.append({
+                    "id": f"{hlow}_fan{idx}",
+                    "label": label,
+                    "rpm": rpm,
+                    "max_rpm": max_rpm if (max_rpm and max_rpm > 0) else None,
+                    "source": hname,
+                })
+
+            # Temperatures
+            temp_inputs = sorted(hm.glob("temp*_input"))
+            if not temp_inputs:
+                continue
+
+            if hlow in ("coretemp", "k10temp", "zenpower", "cpu_thermal"):
+                chosen_mc: int | None = None
+                for tp in temp_inputs:
+                    idx = tp.name.replace("temp", "").replace("_input", "")
+                    lbl = (_read_text(hm / f"temp{idx}_label") or "").lower()
+                    val = _read_int(tp)
+                    if val is None or val <= 0:
+                        continue
+                    if any(k in lbl for k in ("package", "tctl", "tdie")):
+                        chosen_mc = val
+                        break
+                    if chosen_mc is None:
+                        chosen_mc = val
+                if chosen_mc is not None:
+                    cpu_temp_c = round(chosen_mc / 1000.0, 1)
+                    _add_temp("cpu", "CPU Package", cpu_temp_c, hname)
+
+            elif hlow == "nvme":
+                chosen_mc = None
+                for tp in temp_inputs:
+                    idx = tp.name.replace("temp", "").replace("_input", "")
+                    lbl = (_read_text(hm / f"temp{idx}_label") or "").lower()
+                    val = _read_int(tp)
+                    if val is None or val <= 0:
+                        continue
+                    if "composite" in lbl:
+                        chosen_mc = val
+                        break
+                    if chosen_mc is None:
+                        chosen_mc = val
+                if chosen_mc is not None:
+                    tc = round(chosen_mc / 1000.0, 1)
+                    if nvme_temp_c is None:
+                        nvme_temp_c = tc
+                    tid = "nvme" if "nvme" not in seen_ids else f"nvme_{hm.name}"
+                    lbl = "NVMe SSD" if tid == "nvme" else f"NVMe ({hm.name})"
+                    _add_temp(tid, lbl, tc, hname)
+
+            elif hlow.startswith("pch"):
+                val = _read_int(temp_inputs[0])
+                if val is not None and val > 0:
+                    _add_temp("pch", "Chipset (PCH)", val / 1000.0, hname)
+
+            elif any(hlow.startswith(p) for p in ("iwlwifi", "mt79", "ath", "rtw")):
+                val = _read_int(temp_inputs[0])
+                if val is not None and val > 0:
+                    _add_temp("wifi", "Wi-Fi", val / 1000.0, hname)
+
+            elif any(k in hlow for k in ("dell_smm", "thinkpad", "asus", "nct", "it87", "applesmc")):
+                valid_c: list[float] = []
+                for tp in temp_inputs:
+                    val = _read_int(tp)
+                    if val is not None and 5000 <= val <= 125000:
+                        valid_c.append(val / 1000.0)
+                if valid_c:
+                    _add_temp("board", "Board / Sasis", max(valid_c), hname)
+
+    # Fallback CPU temp via /sys/class/thermal if coretemp/k10temp unavailable (e.g. Raspberry Pi / SBC)
+    if cpu_temp_c is None and THERMAL_BASE.exists():
+        for tz in sorted(THERMAL_BASE.glob("thermal_zone*")):
+            ttype = (_read_text(tz / "type") or "").lower()
+            if any(k in ttype for k in ("x86_pkg_temp", "cpu-thermal", "cpu_thermal", "soc_thermal", "acpitz")):
+                val = _read_int(tz / "temp")
+                if val is not None and 5000 <= val <= 125000:
+                    cpu_temp_c = round(val / 1000.0, 1)
+                    _add_temp("cpu", "CPU / SoC", cpu_temp_c, ttype)
+                    break
+
+    return temps, fans, cpu_temp_c, nvme_temp_c
+
+
+def _read_device_batteries() -> list[dict[str, Any]]:
+    """Read peripheral device batteries (wireless mouse, keyboard, headset) from power_supply."""
+    devices: list[dict[str, Any]] = []
+    if not POWER_SUPPLY_DIR.exists():
+        return devices
+    for entry in sorted(POWER_SUPPLY_DIR.iterdir()):
+        ptype = (_read_text(entry / "type") or "").strip().lower()
+        if ptype != "battery":
+            continue
+        scope = (_read_text(entry / "scope") or "").strip().lower()
+        if scope != "device":
+            continue
+        ue = _parse_uevent(entry / "uevent")
+        model = ue.get("POWER_SUPPLY_MODEL_NAME") or entry.name
+        mfr = ue.get("POWER_SUPPLY_MANUFACTURER") or ""
+        pct_raw = ue.get("POWER_SUPPLY_CAPACITY")
+        pct = _safe_int(pct_raw) if pct_raw is not None and pct_raw.isdigit() else None
+        cap_level = ue.get("POWER_SUPPLY_CAPACITY_LEVEL") or ""
+        status = ue.get("POWER_SUPPLY_STATUS") or "Unknown"
+        online_raw = ue.get("POWER_SUPPLY_ONLINE")
+        online = True if online_raw is None else (_safe_int(online_raw) == 1)
+        devices.append({
+            "id": entry.name,
+            "name": model,
+            "manufacturer": mfr,
+            "status": status,
+            "online": online,
+            "pct": pct,
+            "capacity_level": cap_level,
+        })
+    return devices
 
 
 class _ProcCpuTracker:
@@ -619,6 +906,36 @@ class PowerSample:
     dram_w: float = 0.0
     dgpu_w: float = 0.0
     dgpu_name: str = ""
+    psys_used: bool = False
+    config_baseline_w: float = 4.0
+    cpu_pl1_w: float | None = None
+    dgpu_state: str = "unavailable"
+    dgpu_temp_c: float | None = None
+    dgpu_util_pct: float | None = None
+    dgpu_mem_pct: float | None = None
+    dgpu_pstate: str = ""
+    dgpu_clock_mhz: int | None = None
+    usbc_pd_present: bool = False
+    usbc_pd_online: bool = False
+    usbc_pd_status: str = ""
+    usbc_pd_voltage_v: float = 0.0
+    usbc_pd_current_a: float = 0.0
+    usbc_pd_w: float = 0.0
+    kbd_backlight_level: int | None = None
+    kbd_backlight_max: int | None = None
+    cpu_temp_c: float | None = None
+    nvme_temp_c: float | None = None
+    cpu_freq_mhz: int = 0
+    cpu_freq_max_mhz: int = 0
+    cpu_governor: str = ""
+    cpu_epp: str = ""
+    cpu_turbo: bool | None = None
+    platform_profile: str = ""
+    igpu_freq_mhz: int | None = None
+    igpu_max_freq_mhz: int | None = None
+    temps: list[dict[str, Any]] = field(default_factory=list)
+    fans: list[dict[str, Any]] = field(default_factory=list)
+    device_batteries: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -633,16 +950,24 @@ class PowerSensor:
         self._bat_path = _find_battery_path()
         self._ac_paths = _find_ac_paths()
         self._backlight_path = _find_backlight_path()
-        self._amdgpu_sensors = _find_amdgpu_power_sensors()
+        self._usbc_pd_paths = _find_usbc_pd_paths()
+        self._kbd_backlight_path = _find_kbd_backlight_path()
+        self._igpu_card = _find_igpu_drm_card()
+        self._amdgpu_devices = _find_amdgpu_devices()
+        self._nvidia_cards = _find_nvidia_drm_cards()
         self._has_nvidia = False
         self._dgpu_name = ""
-        if self._amdgpu_sensors:
-            self._dgpu_name = self._amdgpu_sensors[0][0]
-        else:
-            nv = _query_nvidia_smi()
-            if nv is not None:
+        if self._amdgpu_devices:
+            self._dgpu_name = self._amdgpu_devices[0]["label"]
+        elif shutil.which("nvidia-smi"):
+            if self._nvidia_cards and all(_is_drm_card_suspended(c) for c in self._nvidia_cards):
                 self._has_nvidia = True
-                self._dgpu_name = nv[0]
+                self._dgpu_name = "NVIDIA GPU"
+            else:
+                nv = _query_nvidia_smi()
+                if nv is not None:
+                    self._has_nvidia = True
+                    self._dgpu_name = nv["name"]
         self._cpu = _ProcCpuTracker()
         self._last_ts = time.monotonic()
         self._last_energy: dict[str, int] = {}
@@ -737,20 +1062,134 @@ class PowerSensor:
             return 0.0
         return round(max(0.0, min(100.0, cur / mx * 100.0)), 1)
 
-    def _read_dgpu_watts(self) -> tuple[float, str]:
-        if self._amdgpu_sensors:
+    def _read_dgpu(self) -> dict[str, Any]:
+        empty: dict[str, Any] = {
+            "w": 0.0,
+            "name": self._dgpu_name,
+            "state": "unavailable",
+            "temp_c": None,
+            "util_pct": None,
+            "mem_pct": None,
+            "pstate": "",
+            "clock_mhz": None,
+        }
+        if self._amdgpu_devices:
+            if all(_is_drm_card_suspended(d["card"]) for d in self._amdgpu_devices):
+                empty["state"] = "suspended"
+                return empty
             total_w = 0.0
-            for _label, path in self._amdgpu_sensors:
-                uw = _read_int(path)
+            max_temp: float | None = None
+            max_util: float | None = None
+            clock_mhz: int | None = None
+            for d in self._amdgpu_devices:
+                if _is_drm_card_suspended(d["card"]):
+                    continue
+                uw = _read_int(d["power_path"])
                 if uw is not None and uw >= 0:
                     total_w += uw / 1_000_000.0
-            return round(total_w, 2), self._dgpu_name
+                t_mc = _read_int(d["hwmon"] / "temp1_input")
+                if t_mc is not None and 0 < t_mc < 150000:
+                    tc = round(t_mc / 1000.0, 1)
+                    max_temp = tc if max_temp is None else max(max_temp, tc)
+                busy = _read_int(d["card"] / "device" / "gpu_busy_percent")
+                if busy is not None and 0 <= busy <= 100:
+                    max_util = float(busy) if max_util is None else max(max_util, float(busy))
+                freq_hz = _read_int(d["hwmon"] / "freq1_input")
+                if freq_hz is not None and freq_hz > 0 and clock_mhz is None:
+                    clock_mhz = int(round(freq_hz / 1_000_000.0))
+            return {
+                "w": round(total_w, 2),
+                "name": self._dgpu_name,
+                "state": "active",
+                "temp_c": max_temp,
+                "util_pct": max_util,
+                "mem_pct": None,
+                "pstate": "",
+                "clock_mhz": clock_mhz,
+            }
         if self._has_nvidia:
+            # Guard RTD3: never call nvidia-smi when NVIDIA GPU is in D3cold runtime suspend
+            if self._nvidia_cards and all(_is_drm_card_suspended(c) for c in self._nvidia_cards):
+                empty["state"] = "suspended"
+                return empty
             nv = _query_nvidia_smi()
             if nv is not None:
-                return nv[1], nv[0]
-            return 0.0, self._dgpu_name
-        return 0.0, ""
+                self._dgpu_name = nv["name"]
+                return {
+                    "w": nv["power_w"],
+                    "name": nv["name"],
+                    "state": "active",
+                    "temp_c": nv["temp_c"],
+                    "util_pct": nv["util_pct"],
+                    "mem_pct": nv["mem_pct"],
+                    "pstate": nv["pstate"],
+                    "clock_mhz": nv["clock_mhz"],
+                }
+            return empty
+        return empty
+
+    def _read_usbc_pd(self) -> dict[str, Any]:
+        if not self._usbc_pd_paths:
+            return {
+                "present": False,
+                "online": False,
+                "status": "",
+                "voltage_v": 0.0,
+                "current_a": 0.0,
+                "w": 0.0,
+            }
+        chosen: dict[str, Any] | None = None
+        for p in self._usbc_pd_paths:
+            ue = _parse_uevent(p / "uevent")
+            online = _safe_int(ue.get("POWER_SUPPLY_ONLINE")) == 1
+            v = _safe_int(ue.get("POWER_SUPPLY_VOLTAGE_NOW")) / 1_000_000.0
+            a = abs(_safe_int(ue.get("POWER_SUPPLY_CURRENT_NOW"))) / 1_000_000.0
+            w = v * a
+            info = {
+                "present": True,
+                "online": online,
+                "status": ue.get("POWER_SUPPLY_STATUS", ""),
+                "voltage_v": round(v, 2),
+                "current_a": round(a, 2),
+                "w": round(w, 2),
+            }
+            if online or w > 0.1:
+                return info
+            if chosen is None:
+                chosen = info
+        return chosen or {
+            "present": False,
+            "online": False,
+            "status": "",
+            "voltage_v": 0.0,
+            "current_a": 0.0,
+            "w": 0.0,
+        }
+
+    def _read_kbd_backlight(self) -> tuple[int | None, int | None]:
+        if not self._kbd_backlight_path:
+            return None, None
+        cur = _read_int(self._kbd_backlight_path / "brightness")
+        mx = _read_int(self._kbd_backlight_path / "max_brightness")
+        if cur is None or not mx or mx <= 0:
+            return None, None
+        return cur, mx
+
+    def _read_igpu_freq(self) -> tuple[int | None, int | None]:
+        if not self._igpu_card:
+            return None, None
+        cur = _read_int(self._igpu_card / "gt_cur_freq_mhz")
+        mx = _read_int(self._igpu_card / "gt_max_freq_mhz")
+        return cur, mx
+
+    def _read_cpu_pl1_w(self) -> float | None:
+        pkg = self._rapl.get("package-0")
+        if not pkg:
+            return None
+        pl_uw = _read_int(pkg[0].parent / "constraint_0_power_limit_uw")
+        if pl_uw and pl_uw > 0:
+            return round(pl_uw / 1_000_000.0, 1)
+        return None
 
     def read(self, cfg: dict[str, Any] | None = None, integrate: bool = True) -> PowerSample:
         cfg = cfg or load_config()
@@ -770,17 +1209,41 @@ class PowerSensor:
             bat = self._read_battery()
             ac_online = self._read_ac_online()
             brightness_pct = self._read_brightness_pct()
-            dgpu_w, dgpu_name = self._read_dgpu_watts()
+            dgpu = self._read_dgpu()
+            usbc_pd = self._read_usbc_pd()
+            kbd_cur, kbd_max = self._read_kbd_backlight()
+            igpu_cur_mhz, igpu_max_mhz = self._read_igpu_freq()
+            cpu_pl1_w = self._read_cpu_pl1_w()
+            cpu_prof = _read_cpu_freq_and_profile()
+            temps, fans, cpu_temp_c, nvme_temp_c = _read_hwmon_temps_and_fans()
+            dev_bats = _read_device_batteries()
             cpu_pct = round(self._cpu.sample(), 1)
             ram_pct, ram_used_gib, ram_total_gib = _read_ram_percent()
+
+        dgpu_w = float(dgpu["w"])
+        dgpu_name = str(dgpu["name"])
+        dgpu_temp_c = dgpu["temp_c"]
+        if dgpu_temp_c is not None:
+            temps.append({
+                "id": "dgpu",
+                "label": "dGPU",
+                "temp_c": dgpu_temp_c,
+                "source": dgpu_name or ("nvidia-smi" if self._has_nvidia else "amdgpu"),
+            })
+        _temp_order = {"cpu": 0, "dgpu": 1, "nvme": 2, "pch": 3, "wifi": 4, "board": 5}
+        temps.sort(key=lambda t: (_temp_order.get(t["id"].split("_")[0], 99), t["label"]))
 
         pkg_w = rapl_w.get("package-0", 0.0)
         core_w = rapl_w.get("core", 0.0)
         uncore_w = rapl_w.get("uncore", 0.0)
         dram_w = rapl_w.get("dram", 0.0)
         psys_raw_w = rapl_w.get("psys", 0.0)
-        # On IdeaPad 5 14ITL05, psys reports ~0.08 W and does not track full platform draw.
-        psys_ignored = "psys" in rapl_w and psys_raw_w < max(0.5, pkg_w * 0.25)
+        # Validate psys (MSR_PLATFORM_ENERGY_COUNTER): on some laptops (e.g. IdeaPad 5 14ITL05),
+        # psys reports ~0.08 W and does not track full platform draw. Use psys only when it
+        # meaningfully exceeds CPU package + DRAM draw.
+        psys_valid = "psys" in rapl_w and psys_raw_w >= max(1.5, pkg_w + dram_w + 0.2)
+        psys_ignored = "psys" in rapl_w and not psys_valid
+        psys_used = psys_valid
 
         disp_min = float(cfg["display_min_w"])
         disp_max = float(cfg["display_max_w"])
@@ -791,7 +1254,21 @@ class PowerSensor:
             if has_backlight
             else 0.0
         )
-        baseline_w = float(cfg["baseline_w"])
+        config_baseline_w = float(cfg["baseline_w"])
+        if psys_used:
+            measured_sub = pkg_w + dram_w + dgpu_w + display_w
+            if psys_raw_w >= measured_sub:
+                effective_other_w = max(0.0, psys_raw_w - measured_sub)
+                dc_system_est_w = psys_raw_w
+            else:
+                # dGPU or display rail likely bypasses psys on this board
+                effective_other_w = max(0.0, psys_raw_w - pkg_w - dram_w)
+                dc_system_est_w = pkg_w + dram_w + dgpu_w + display_w + effective_other_w
+        else:
+            effective_other_w = config_baseline_w
+            dc_system_est_w = pkg_w + dram_w + dgpu_w + display_w + effective_other_w
+
+        baseline_w = effective_other_w
         eff = float(cfg["adapter_efficiency"])
 
         bat_status = bat["status"]
@@ -806,14 +1283,14 @@ class PowerSensor:
                 ac_online = True
             source_mode = "ac_idle"
             source_label = "Listrik AC (PC / SBC)"
-            dc_total_w = pkg_w + dram_w + dgpu_w + display_w + baseline_w
+            dc_total_w = dc_system_est_w
             wall_w = dc_total_w / eff
             adapter_loss_w = max(0.0, wall_w - dc_total_w)
         elif not ac_online or bat_status.lower() == "discharging":
             source_mode = "battery"
             source_label = "Baterai (DC Langsung)"
-            # Use battery power_now if valid, else fall back to RAPL estimate
-            dc_total_w = bat_w if bat_w > 0.5 else (pkg_w + dram_w + dgpu_w + display_w + baseline_w)
+            # Use battery power_now if valid, else fall back to RAPL/PSys estimate
+            dc_total_w = bat_w if bat_w > 0.5 else dc_system_est_w
             wall_w = dc_total_w
             adapter_loss_w = 0.0
             if bat_w > 0.5 and bat["energy_now_wh"] > 0:
@@ -821,7 +1298,7 @@ class PowerSensor:
         elif bat_status.lower() == "charging" and bat_w > 0.5:
             source_mode = "charging"
             source_label = "Charger Aktif (Mengisi Baterai)"
-            dc_system_w = pkg_w + dram_w + dgpu_w + display_w + baseline_w
+            dc_system_w = dc_system_est_w
             dc_total_w = dc_system_w + bat_w
             wall_w = dc_total_w / eff
             adapter_loss_w = max(0.0, wall_w - dc_total_w)
@@ -834,7 +1311,7 @@ class PowerSensor:
                 source_label = "Charger (Conservation / Long Life)"
             else:
                 source_label = "Charger (Baterai Siaga)"
-            dc_total_w = pkg_w + dram_w + dgpu_w + display_w + baseline_w
+            dc_total_w = dc_system_est_w
             wall_w = dc_total_w / eff
             adapter_loss_w = max(0.0, wall_w - dc_total_w)
 
@@ -894,6 +1371,36 @@ class PowerSensor:
             dram_w=round(dram_w, 2),
             dgpu_w=round(dgpu_w, 2),
             dgpu_name=dgpu_name,
+            psys_used=psys_used,
+            config_baseline_w=round(config_baseline_w, 2),
+            cpu_pl1_w=cpu_pl1_w,
+            dgpu_state=str(dgpu["state"]),
+            dgpu_temp_c=dgpu_temp_c,
+            dgpu_util_pct=dgpu["util_pct"],
+            dgpu_mem_pct=dgpu["mem_pct"],
+            dgpu_pstate=str(dgpu["pstate"]),
+            dgpu_clock_mhz=dgpu["clock_mhz"],
+            usbc_pd_present=bool(usbc_pd["present"]),
+            usbc_pd_online=bool(usbc_pd["online"]),
+            usbc_pd_status=str(usbc_pd["status"]),
+            usbc_pd_voltage_v=float(usbc_pd["voltage_v"]),
+            usbc_pd_current_a=float(usbc_pd["current_a"]),
+            usbc_pd_w=float(usbc_pd["w"]),
+            kbd_backlight_level=kbd_cur,
+            kbd_backlight_max=kbd_max,
+            cpu_temp_c=cpu_temp_c,
+            nvme_temp_c=nvme_temp_c,
+            cpu_freq_mhz=int(cpu_prof["avg_mhz"]),
+            cpu_freq_max_mhz=int(cpu_prof["max_mhz"]),
+            cpu_governor=str(cpu_prof["governor"]),
+            cpu_epp=str(cpu_prof["epp"]),
+            cpu_turbo=cpu_prof["turbo"],
+            platform_profile=str(cpu_prof["platform_profile"]),
+            igpu_freq_mhz=igpu_cur_mhz,
+            igpu_max_freq_mhz=igpu_max_mhz,
+            temps=temps,
+            fans=fans,
+            device_batteries=dev_bats,
         )
 
 
@@ -976,6 +1483,7 @@ class WattKuDB:
                     uncore_w REAL NOT NULL,
                     dram_w REAL NOT NULL DEFAULT 0.0,
                     dgpu_w REAL NOT NULL DEFAULT 0.0,
+                    psys_w REAL NOT NULL DEFAULT 0.0,
                     bat_w REAL NOT NULL,
                     display_w REAL NOT NULL,
                     baseline_w REAL NOT NULL,
@@ -984,6 +1492,8 @@ class WattKuDB:
                     brightness_pct REAL NOT NULL,
                     cpu_pct REAL NOT NULL,
                     ram_pct REAL NOT NULL,
+                    cpu_temp_c REAL,
+                    dgpu_temp_c REAL,
                     energy_wh_delta REAL NOT NULL,
                     cost_rp_delta REAL NOT NULL
                 )
@@ -995,6 +1505,12 @@ class WattKuDB:
                 conn.execute("ALTER TABLE samples ADD COLUMN dram_w REAL NOT NULL DEFAULT 0.0")
             if "dgpu_w" not in existing_cols:
                 conn.execute("ALTER TABLE samples ADD COLUMN dgpu_w REAL NOT NULL DEFAULT 0.0")
+            if "psys_w" not in existing_cols:
+                conn.execute("ALTER TABLE samples ADD COLUMN psys_w REAL NOT NULL DEFAULT 0.0")
+            if "cpu_temp_c" not in existing_cols:
+                conn.execute("ALTER TABLE samples ADD COLUMN cpu_temp_c REAL")
+            if "dgpu_temp_c" not in existing_cols:
+                conn.execute("ALTER TABLE samples ADD COLUMN dgpu_temp_c REAL")
 
     def insert_sample(
         self,
@@ -1011,17 +1527,18 @@ class WattKuDB:
                 """
                 INSERT INTO samples (
                     ts, dt, source_mode, ac_online, bat_status, bat_pct,
-                    pkg_w, core_w, uncore_w, dram_w, dgpu_w, bat_w, display_w, baseline_w,
+                    pkg_w, core_w, uncore_w, dram_w, dgpu_w, psys_w, bat_w, display_w, baseline_w,
                     dc_total_w, wall_w, brightness_pct, cpu_pct, ram_pct,
-                    energy_wh_delta, cost_rp_delta
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    cpu_temp_c, dgpu_temp_c, energy_wh_delta, cost_rp_delta
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     s.ts, round(dt_val, 3), s.source_mode, 1 if s.ac_online else 0,
                     s.bat_status, s.bat_pct, s.pkg_w, s.core_w, s.uncore_w,
-                    s.dram_w, s.dgpu_w, s.bat_power_w, s.display_w, s.baseline_w,
+                    s.dram_w, s.dgpu_w, s.psys_raw_w if s.psys_used else 0.0,
+                    s.bat_power_w, s.display_w, s.baseline_w,
                     s.dc_total_w, s.wall_w, s.brightness_pct, s.cpu_pct, s.ram_pct,
-                    wh_val, rp_val,
+                    s.cpu_temp_c, s.dgpu_temp_c, wh_val, rp_val,
                 ),
             )
 
@@ -1036,9 +1553,9 @@ class WattKuDB:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT ts, dt, source_mode, pkg_w, core_w, uncore_w, dram_w, dgpu_w, bat_w,
+                SELECT ts, dt, source_mode, pkg_w, core_w, uncore_w, dram_w, dgpu_w, psys_w, bat_w,
                        display_w, baseline_w, dc_total_w, wall_w, brightness_pct,
-                       bat_pct, cpu_pct, ram_pct, energy_wh_delta, cost_rp_delta
+                       bat_pct, cpu_pct, ram_pct, cpu_temp_c, dgpu_temp_c, energy_wh_delta, cost_rp_delta
                 FROM samples
                 ORDER BY ts DESC
                 LIMIT ?
@@ -1369,17 +1886,17 @@ class WattKuDB:
         writer = csv.writer(buf)
         writer.writerow([
             "timestamp", "local_time", "dt_sec", "source_mode", "ac_online",
-            "bat_status", "bat_pct", "pkg_w", "core_w", "uncore_w", "dram_w", "dgpu_w", "bat_w",
+            "bat_status", "bat_pct", "pkg_w", "core_w", "uncore_w", "dram_w", "dgpu_w", "psys_w", "bat_w",
             "display_w", "baseline_w", "dc_total_w", "wall_w", "brightness_pct",
-            "cpu_pct", "ram_pct", "energy_wh_delta", "cost_rp_delta", "utc_offset",
+            "cpu_pct", "ram_pct", "cpu_temp_c", "dgpu_temp_c", "energy_wh_delta", "cost_rp_delta", "utc_offset",
         ])
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
                 SELECT ts, strftime('%Y-%m-%d %H:%M:%S', ts, 'unixepoch', ?) AS local_time,
                        dt, source_mode, ac_online, bat_status, bat_pct, pkg_w, core_w,
-                       uncore_w, dram_w, dgpu_w, bat_w, display_w, baseline_w, dc_total_w, wall_w,
-                       brightness_pct, cpu_pct, ram_pct, energy_wh_delta, cost_rp_delta
+                       uncore_w, dram_w, dgpu_w, psys_w, bat_w, display_w, baseline_w, dc_total_w, wall_w,
+                       brightness_pct, cpu_pct, ram_pct, cpu_temp_c, dgpu_temp_c, energy_wh_delta, cost_rp_delta
                 FROM samples
                 WHERE ts >= ?
                 ORDER BY ts ASC
