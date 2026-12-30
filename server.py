@@ -79,6 +79,8 @@ class AppState:
                 "pkg_w": s.pkg_w,
                 "core_w": s.core_w,
                 "uncore_w": s.uncore_w,
+                "dram_w": s.dram_w,
+                "dgpu_w": s.dgpu_w,
                 "bat_w": s.bat_power_w,
                 "display_w": s.display_w,
                 "baseline_w": s.baseline_w,

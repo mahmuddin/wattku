@@ -31,6 +31,8 @@
       --chart-cpu: #1d4ed8;
       --bar-core: #c25e00;
       --bar-uncore: #e08b36;
+      --bar-dram: #7c3aed;
+      --bar-dgpu: #16a34a;
       --bar-display: #0f766e;
       --bar-base: #64748b;
       --bar-loss: #9f1239;
@@ -66,6 +68,8 @@
       --chart-cpu: #60a5fa;
       --bar-core: #f59e0b;
       --bar-uncore: #fbbf24;
+      --bar-dram: #a78bfa;
+      --bar-dgpu: #4ade80;
       --bar-display: #2dd4bf;
       --bar-base: #94a3b8;
       --bar-loss: #fb7185;
@@ -974,6 +978,8 @@
             <div class="stack-seg" id="seg-core" style="background:var(--bar-core);width:0%"></div>
             <div class="stack-seg" id="seg-uncore" style="background:var(--bar-uncore);width:0%"></div>
             <div class="stack-seg" id="seg-pkgother" style="background:var(--chart-cpu);width:0%"></div>
+            <div class="stack-seg" id="seg-dram" style="background:var(--bar-dram);width:0%"></div>
+            <div class="stack-seg" id="seg-dgpu" style="background:var(--bar-dgpu);width:0%"></div>
             <div class="stack-seg" id="seg-display" style="background:var(--bar-display);width:0%"></div>
             <div class="stack-seg" id="seg-base" style="background:var(--bar-base);width:0%"></div>
             <div class="stack-seg" id="seg-bat" style="background:var(--bar-bat);width:0%"></div>
@@ -992,6 +998,14 @@
             <div class="legend-item">
               <span class="legend-left"><span class="swatch" style="background:var(--chart-cpu)"></span>CPU SoC / Lainnya</span>
               <span class="mono" id="val-pkgother">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-dram)"></span>DRAM (RAPL)</span>
+              <span class="mono" id="val-dram">-- W</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-dgpu)"></span><span id="label-dgpu">dGPU</span></span>
+              <span class="mono" id="val-dgpu">-- W</span>
             </div>
             <div class="legend-item">
               <span class="legend-left"><span class="swatch" style="background:var(--bar-display)"></span><span>Layar (<span id="val-bright">--%</span>)</span></span>
@@ -1676,6 +1690,9 @@
       $("val-core").textContent = `${fmtNum(s.core_w, 2)} W`;
       $("val-uncore").textContent = `${fmtNum(s.uncore_w, 2)} W`;
       $("val-pkgother").textContent = `${fmtNum(pkgOther, 2)} W`;
+      $("val-dram").textContent = `${fmtNum(s.dram_w || 0, 2)} W`;
+      $("label-dgpu").textContent = s.dgpu_name ? `dGPU (${s.dgpu_name})` : "dGPU";
+      $("val-dgpu").textContent = s.dgpu_name ? `${fmtNum(s.dgpu_w || 0, 2)} W` : "Tidak ada";
       $("val-bright").textContent = `${fmtNum(s.brightness_pct, 0)}%`;
       $("val-display").textContent = `${fmtNum(s.display_w, 2)} W`;
       $("val-base").textContent = `${fmtNum(s.baseline_w, 1)} W`;
@@ -1684,10 +1701,14 @@
       $("val-dc-total").textContent = `${fmtNum(s.dc_total_w, 2)} W`;
 
       const chargeAdd = s.source_mode === "charging" ? s.bat_power_w : 0;
-      const sum = Math.max(0.1, s.core_w + s.uncore_w + pkgOther + s.display_w + s.baseline_w + chargeAdd + s.adapter_loss_w);
+      const dramW = s.dram_w || 0;
+      const dgpuW = s.dgpu_w || 0;
+      const sum = Math.max(0.1, s.core_w + s.uncore_w + pkgOther + dramW + dgpuW + s.display_w + s.baseline_w + chargeAdd + s.adapter_loss_w);
       $("seg-core").style.width = `${(s.core_w / sum) * 100}%`;
       $("seg-uncore").style.width = `${(s.uncore_w / sum) * 100}%`;
       $("seg-pkgother").style.width = `${(pkgOther / sum) * 100}%`;
+      $("seg-dram").style.width = `${(dramW / sum) * 100}%`;
+      $("seg-dgpu").style.width = `${(dgpuW / sum) * 100}%`;
       $("seg-display").style.width = `${(s.display_w / sum) * 100}%`;
       $("seg-base").style.width = `${(s.baseline_w / sum) * 100}%`;
       $("seg-bat").style.width = `${(chargeAdd / sum) * 100}%`;

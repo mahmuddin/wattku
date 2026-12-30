@@ -43,6 +43,10 @@ def cmd_status(_args: argparse.Namespace) -> None:
     print(f"Daya Colokan AC : {s.wall_w:.2f} W  ({_fmt_rp_dec(s.cost_rp_per_hour)}/jam | 8j/hari ≈ {_fmt_rp(proj_mo)}/bln)")
     pkg_other = max(0.0, s.pkg_w - s.core_w - s.uncore_w)
     print(f"  - CPU Package : {s.pkg_w:.2f} W  (Core: {s.core_w:.2f} W | Uncore/iGPU: {s.uncore_w:.2f} W | SoC: {pkg_other:.2f} W)")
+    if s.dram_w > 0:
+        print(f"  - DRAM (RAPL) : {s.dram_w:.2f} W")
+    if s.dgpu_name:
+        print(f"  - dGPU        : {s.dgpu_w:.2f} W  ({s.dgpu_name})")
     if s.has_backlight:
         print(f"  - Layar       : {s.display_w:.2f} W  (Brightness {s.brightness_pct:.0f}%)")
     else:
@@ -74,7 +78,7 @@ def cmd_watch(args: argparse.Namespace) -> None:
         db = None
     interval = max(1.0, float(args.interval))
     print(f"Memantau daya setiap {interval:.1f}s (Ctrl+C untuk berhenti){' + logging SQLite' if db else ''}...")
-    print(f"{'WAKTU':<10} {'MODE':<10} {'WALL W':>8} {'PKG W':>7} {'DISP W':>7} {'LOSS W':>7} {'BAT':>6} {'RP/JAM':>10}")
+    print(f"{'WAKTU':<10} {'MODE':<10} {'WALL W':>8} {'PKG W':>7} {'DRAM W':>7} {'DGPU W':>7} {'DISP W':>7} {'LOSS W':>7} {'BAT':>6} {'RP/JAM':>10}")
     try:
         while True:
             time.sleep(interval)
@@ -85,7 +89,7 @@ def cmd_watch(args: argparse.Namespace) -> None:
             ts = time.strftime("%H:%M:%S")
             print(
                 f"{ts:<10} {s.source_mode:<10} {s.wall_w:>8.2f} {s.pkg_w:>7.2f} "
-                f"{s.display_w:>7.2f} {s.adapter_loss_w:>7.2f} {s.bat_pct:>5}% "
+                f"{s.dram_w:>7.2f} {s.dgpu_w:>7.2f} {s.display_w:>7.2f} {s.adapter_loss_w:>7.2f} {s.bat_pct:>5}% "
                 f"Rp {s.cost_rp_per_hour:>7.1f}"
             )
     except KeyboardInterrupt:
