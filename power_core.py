@@ -1,8 +1,9 @@
 """Core engine for WattKu: hardware power reader, wall-power estimator,
 PLN electricity cost calculator, config store, and SQLite history logger.
 
-Designed for Linux laptops with Intel RAPL and /sys/class/power_supply.
-Zero third-party dependencies (psutil optional, falls back to /proc).
+Designed for Linux laptops, desktop PCs, and SBCs (e.g. Raspberry Pi)
+using sysfs (/sys/class/powercap, /sys/class/power_supply, /sys/class/backlight) and /proc.
+Zero third-party dependencies.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import io
 import json
 import math
 import os
+import platform
 import sqlite3
 import threading
 import time
@@ -335,66 +337,121 @@ class LoggerLock:
 
 
 def detect_system_info() -> dict[str, Any]:
-    vendor = _read_text(Path("/sys/devices/virtual/dmi/id/sys_vendor")) or "Unknown"
-    product = _read_text(Path("/sys/devices/virtual/dmi/id/product_name")) or "Linux Laptop"
+    vendor = _read_text(Path("/sys/devices/virtual/dmi/id/sys_vendor")) or ""
+    product = _read_text(Path("/sys/devices/virtual/dmi/id/product_name")) or ""
     version = _read_text(Path("/sys/devices/virtual/dmi/id/product_version")) or ""
-    cpu_model = "Unknown CPU"
+    dt_model = ""
+    dt_path = Path("/proc/device-tree/model")
+    if dt_path.exists():
+        try:
+            dt_model = dt_path.read_text(encoding="utf-8", errors="ignore").replace("\x00", "").strip()
+        except OSError:
+            dt_model = ""
+
+    if dt_model and not product:
+        model_display = dt_model
+        product = dt_model
+    elif version and "LENOVO" in vendor.upper():
+        model_display = version
+    elif vendor or product:
+        model_display = f"{vendor} {product}".strip()
+    else:
+        model_display = platform.node() or "Linux System"
+
+    cpu_model = ""
     cpu_info = _read_text(Path("/proc/cpuinfo"))
     if cpu_info:
-        for line in cpu_info.splitlines():
-            if line.lower().startswith("model name"):
-                cpu_model = line.split(":", 1)[1].strip()
+        for key in ("model name", "Model", "Hardware", "Processor"):
+            for line in cpu_info.splitlines():
+                if line.lower().startswith(f"{key.lower()}"):
+                    parts = line.split(":", 1)
+                    if len(parts) == 2 and parts[0].strip().lower() == key.lower() and parts[1].strip():
+                        cpu_model = parts[1].strip()
+                        break
+            if cpu_model:
                 break
+    if not cpu_model:
+        cpu_model = platform.machine() or "Unknown CPU"
+
     return {
-        "vendor": vendor,
-        "product": product,
+        "vendor": vendor or "Unknown",
+        "product": product or model_display,
         "version": version,
-        "model_display": version if version and "LENOVO" in vendor.upper() else f"{vendor} {product}".strip(),
+        "model_display": model_display,
         "cpu_model": cpu_model,
         "cpu_count": os.cpu_count() or 1,
+        "arch": platform.machine() or "unknown",
+        "has_battery": _find_battery_path() is not None,
     }
 
 
-def _find_rapl_domains() -> dict[str, tuple[Path, int]]:
-    """Return mapping of domain name -> (energy_uj_path, max_energy_range_uj)."""
+def _find_rapl_domains_with_status() -> tuple[dict[str, tuple[Path, int]], str]:
+    """Return (domain_map, status) where status is 'ok', 'permission_denied', or 'unavailable'."""
     domains: dict[str, tuple[Path, int]] = {}
     if not RAPL_BASE.exists():
-        return domains
-    for entry in sorted(RAPL_BASE.glob("intel-rapl:*")):
-        # Ignore intel-rapl-mmio duplicates
-        if not entry.name.startswith("intel-rapl:"):
+        return domains, "unavailable"
+    saw_energy_file = False
+    for entry in sorted(RAPL_BASE.iterdir()):
+        # Support intel-rapl:* and amd-rapl:* while ignoring -mmio duplicates
+        if "-mmio" in entry.name or ":" not in entry.name:
             continue
         name = _read_text(entry / "name")
         energy_path = entry / "energy_uj"
         if not name or not energy_path.exists():
             continue
+        saw_energy_file = True
         val = _read_int(energy_path)
         if val is None:
             continue
         max_range = _read_int(entry / "max_energy_range_uj") or (1 << 32)
         if name not in domains:
             domains[name] = (energy_path, max_range)
+    if domains:
+        return domains, "ok"
+    if saw_energy_file:
+        return domains, "permission_denied"
+    return domains, "unavailable"
+
+
+def _find_rapl_domains() -> dict[str, tuple[Path, int]]:
+    """Return mapping of domain name -> (energy_uj_path, max_energy_range_uj)."""
+    domains, _ = _find_rapl_domains_with_status()
     return domains
 
 
 def _find_battery_path() -> Path | None:
     if not POWER_SUPPLY_DIR.exists():
         return None
+    fallback: Path | None = None
     for entry in sorted(POWER_SUPPLY_DIR.iterdir()):
+        ptype = _read_text(entry / "type")
+        if not ptype or ptype.lower() != "battery":
+            continue
+        scope = _read_text(entry / "scope")
+        if scope and scope.lower() == "device":
+            continue
         if entry.name.startswith("BAT"):
             return entry
-    return None
+        if fallback is None:
+            fallback = entry
+    return fallback
 
 
 def _find_ac_paths() -> list[Path]:
     paths: list[Path] = []
     if not POWER_SUPPLY_DIR.exists():
         return paths
+    usb_paths: list[Path] = []
     for entry in sorted(POWER_SUPPLY_DIR.iterdir()):
         t = _read_text(entry / "type")
-        if t and t.lower() == "mains":
+        if not t:
+            continue
+        tl = t.lower()
+        if tl == "mains":
             paths.append(entry)
-    return paths
+        elif tl in ("usb", "usb_pd", "usb_c") and (entry / "online").exists():
+            usb_paths.append(entry)
+    return paths if paths else usb_paths
 
 
 def _find_backlight_path() -> Path | None:
@@ -493,17 +550,20 @@ class PowerSample:
     cost_rp_per_hour: float
     energy_wh_delta: float
     cost_rp_delta: float
+    has_battery: bool = True
+    has_backlight: bool = True
+    rapl_status: str = "ok"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
 class PowerSensor:
-    """Thread-safe reader for laptop power sensors with RAPL wraparound handling."""
+    """Thread-safe reader for Linux power sensors with RAPL wraparound handling."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._rapl = _find_rapl_domains()
+        self._rapl, self._rapl_status = _find_rapl_domains_with_status()
         self._bat_path = _find_battery_path()
         self._ac_paths = _find_ac_paths()
         self._backlight_path = _find_backlight_path()
@@ -631,7 +691,13 @@ class PowerSensor:
 
         disp_min = float(cfg["display_min_w"])
         disp_max = float(cfg["display_max_w"])
-        display_w = round(disp_min + (disp_max - disp_min) * (brightness_pct / 100.0), 2)
+        has_battery = self._bat_path is not None
+        has_backlight = self._backlight_path is not None
+        display_w = (
+            round(disp_min + (disp_max - disp_min) * (brightness_pct / 100.0), 2)
+            if has_backlight
+            else 0.0
+        )
         baseline_w = float(cfg["baseline_w"])
         eff = float(cfg["adapter_efficiency"])
 
@@ -639,10 +705,21 @@ class PowerSensor:
         bat_w = bat["power_w"]
         eta_hours: float | None = None
 
-        if not ac_online or bat_status.lower() == "discharging":
+        if not has_battery:
+            # Desktop PC, Mini PC, Raspberry Pi / SBC, or VM without a battery
+            if self._ac_paths:
+                ac_online = self._read_ac_online()
+            else:
+                ac_online = True
+            source_mode = "ac_idle"
+            source_label = "Listrik AC (PC / SBC)"
+            dc_total_w = pkg_w + display_w + baseline_w
+            wall_w = dc_total_w / eff
+            adapter_loss_w = max(0.0, wall_w - dc_total_w)
+        elif not ac_online or bat_status.lower() == "discharging":
             source_mode = "battery"
             source_label = "Baterai (DC Langsung)"
-            # Use BAT1 power_now if valid, else fall back to RAPL estimate
+            # Use battery power_now if valid, else fall back to RAPL estimate
             dc_total_w = bat_w if bat_w > 0.5 else (pkg_w + display_w + baseline_w)
             wall_w = dc_total_w
             adapter_loss_w = 0.0
@@ -718,6 +795,9 @@ class PowerSensor:
             cost_rp_per_hour=round(cost_rp_per_hour, 2),
             energy_wh_delta=energy_wh_delta,
             cost_rp_delta=cost_rp_delta,
+            has_battery=has_battery,
+            has_backlight=has_backlight,
+            rapl_status=self._rapl_status,
         )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 import sys
@@ -302,13 +303,17 @@ class WattKuWindow(Gtk.Window):
         self.bars["base"][1].set_text(f"{s.baseline_w:.1f} W")
         self.bars["loss"][0].set_fraction(min(1.0, s.adapter_loss_w / scale))
         self.bars["loss"][1].set_text(f"{s.adapter_loss_w:.2f} W")
-        self.bars["bat"][0].set_fraction(min(1.0, s.bat_pct / 100.0))
-        self.bars["bat"][1].set_text(f"{s.bat_pct}% ({s.bat_status})")
-
-        self.lbl_bat_info.set_text(
-            f"Kesehatan {s.bat_health_pct:.1f}% ({s.bat_energy_full_wh:.2f}/{s.bat_energy_design_wh:.2f} Wh) · "
-            f"{s.bat_cycle_count} siklus · {s.bat_charge_type}"
-        )
+        if s.has_battery:
+            self.bars["bat"][0].set_fraction(min(1.0, s.bat_pct / 100.0))
+            self.bars["bat"][1].set_text(f"{s.bat_pct}% ({s.bat_status})")
+            self.lbl_bat_info.set_text(
+                f"Kesehatan {s.bat_health_pct:.1f}% ({s.bat_energy_full_wh:.2f}/{s.bat_energy_design_wh:.2f} Wh) · "
+                f"{s.bat_cycle_count} siklus · {s.bat_charge_type}"
+            )
+        else:
+            self.bars["bat"][0].set_fraction(0.0)
+            self.bars["bat"][1].set_text("Tidak ada (PC / SBC)")
+            self.lbl_bat_info.set_text("Perangkat tanpa baterai · Mode Listrik AC")
 
         totals = self.db.get_totals()
         self.lbl_today.set_text(
@@ -319,6 +324,13 @@ class WattKuWindow(Gtk.Window):
 
 
 def run_gui() -> None:
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        print(
+            "Error: tidak ada sesi desktop grafis (DISPLAY/WAYLAND_DISPLAY kosong).\n"
+            "Gunakan 'wattku status' atau 'wattku web --no-open' untuk mode headless.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
     win = WattKuWindow()
     win.show_all()
     Gtk.main()
