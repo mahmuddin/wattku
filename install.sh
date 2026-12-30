@@ -141,11 +141,11 @@ if [[ "$ENABLE_RAPL" -eq 1 ]]; then
   RULE_PATH="/etc/udev/rules.d/90-wattku-rapl.rules"
   echo "Memasang aturan udev untuk akses baca RAPL ($RULE_PATH)..."
   sudo tee "$RULE_PATH" >/dev/null <<'EOF'
-SUBSYSTEM=="powercap", ACTION=="add|change", RUN+="/bin/chmod -R a+r /sys/class/powercap"
+SUBSYSTEM=="powercap", ACTION=="add|change", RUN+="/bin/chmod -R a+r /sys/devices/virtual/powercap"
 EOF
   sudo udevadm control --reload-rules
   sudo udevadm trigger --subsystem-match=powercap || true
-  sudo chmod -R a+r /sys/class/powercap 2>/dev/null || true
+  sudo chmod -R a+r /sys/devices/virtual/powercap 2>/dev/null || true
   echo "[OK] Aturan udev RAPL terpasang."
 fi
 
