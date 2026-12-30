@@ -43,15 +43,25 @@ def cmd_status(_args: argparse.Namespace) -> None:
     print(f"Daya Colokan AC : {s.wall_w:.2f} W  ({_fmt_rp_dec(s.cost_rp_per_hour)}/jam | 8j/hari ≈ {_fmt_rp(proj_mo)}/bln)")
     pkg_other = max(0.0, s.pkg_w - s.core_w - s.uncore_w)
     print(f"  - CPU Package : {s.pkg_w:.2f} W  (Core: {s.core_w:.2f} W | Uncore/iGPU: {s.uncore_w:.2f} W | SoC: {pkg_other:.2f} W)")
-    print(f"  - Layar       : {s.display_w:.2f} W  (Brightness {s.brightness_pct:.0f}%)")
+    if s.has_backlight:
+        print(f"  - Layar       : {s.display_w:.2f} W  (Brightness {s.brightness_pct:.0f}%)")
+    else:
+        print(f"  - Layar       : {s.display_w:.2f} W  (tidak ada backlight internal)")
     print(f"  - Baseline    : {s.baseline_w:.2f} W  (Board/RAM/SSD/Wi-Fi/Fan)")
     print(f"  - Rugi Adaptor: {s.adapter_loss_w:.2f} W  (Efisiensi {round(s.adapter_efficiency * 100)}%)")
+    if s.rapl_status == "permission_denied":
+        print("  * Info RAPL   : izin baca /sys/class/powercap/*/energy_uj ditolak (root-only). Jalankan ./install.sh --rapl untuk mengaktifkan.")
+    elif s.rapl_status == "unavailable":
+        print("  * Info RAPL   : sensor RAPL tidak tersedia di perangkat ini; CPU Package terbaca 0.00 W.")
     if s.psys_ignored:
         print(f"  * psys diabaikan ({s.psys_raw_w:.2f} W — tidak mencerminkan daya sistem penuh)")
-    print(
-        f"Baterai         : {s.bat_pct}% ({s.bat_status}, {s.bat_charge_type}) | "
-        f"Kesehatan {s.bat_health_pct:.1f}% ({s.bat_energy_full_wh:.2f}/{s.bat_energy_design_wh:.2f} Wh, {s.bat_cycle_count} siklus)"
-    )
+    if s.has_battery:
+        print(
+            f"Baterai         : {s.bat_pct}% ({s.bat_status}, {s.bat_charge_type}) | "
+            f"Kesehatan {s.bat_health_pct:.1f}% ({s.bat_energy_full_wh:.2f}/{s.bat_energy_design_wh:.2f} Wh, {s.bat_cycle_count} siklus)"
+        )
+    else:
+        print("Baterai         : Tidak ada (mode PC / SBC)")
     print(f"CPU / RAM       : {s.cpu_pct:.1f}% / {s.ram_pct:.1f}% ({s.ram_used_gib:.1f}/{s.ram_total_gib:.1f} GiB)")
 
 
@@ -168,7 +178,18 @@ def cmd_web(args: argparse.Namespace) -> None:
 
 
 def cmd_gui(_args: argparse.Namespace) -> None:
-    from gui import run_gui
+    try:
+        from gui import run_gui
+    except ImportError as exc:
+        print(
+            "Error: GTK3 / PyGObject (modul 'gi') belum terpasang di Python.\n"
+            "  - Fedora/RHEL : sudo dnf install python3-gobject gtk3\n"
+            "  - Ubuntu/Debian: sudo apt install python3-gi gir1.2-gtk-3.0\n"
+            "  - Arch Linux  : sudo pacman -S python-gobject gtk3\n"
+            "Alternatif tanpa GUI: jalankan 'wattku status' atau 'wattku web'.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
 
     run_gui()
 

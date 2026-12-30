@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import threading
 import time
 import webbrowser
@@ -443,7 +444,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = F
     server = ThreadingHTTPServer((host, port), make_handler(state))
     url = f"http://{host}:{port}"
     print(f"WattKu Web Dashboard aktif di {url} (Ctrl+C untuk berhenti)")
-    if open_browser:
+    if open_browser and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()

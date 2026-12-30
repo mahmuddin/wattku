@@ -1,10 +1,29 @@
 # WattKu
 
-Monitor & kalkulator penggunaan listrik laptop Linux secara real-time, lengkap dengan Web Dashboard lokal, Desktop GUI (GTK3), CLI, dan pencatatan riwayat otomatis ke SQLite. Tanpa dependency pihak ketiga (*zero third-party dependencies*).
+Monitor & kalkulator penggunaan listrik perangkat Linux secara real-time (Laptop, PC Desktop, Mini PC, hingga Raspberry Pi / SBC), lengkap dengan Web Dashboard lokal, Desktop GUI (GTK3), CLI, dan pencatatan riwayat otomatis ke SQLite. Tanpa dependency pihak ketiga (*zero third-party dependencies*).
 
 - **Web Dashboard:** `http://127.0.0.1:8765/`
-- **Lokasi Project:** `/home/mahmuddin/Documents/My Project/wattku`
-- **Sumber Data:** Intel RAPL (`/sys/class/powercap`), `/sys/class/power_supply`, `/sys/class/backlight`, dan `/proc`
+- **Kebutuhan Sistem:** Linux dengan Python 3.10+ (opsional `python3-gobject` / `gtk3` untuk mode GUI desktop)
+- **Sumber Data:** `/sys/class/powercap` (Intel/AMD RAPL), `/sys/class/power_supply` (baterai & AC), `/sys/class/backlight` (layar internal), `/proc/device-tree/model`, dan `/proc`
+
+---
+
+## Instalasi Cepat
+
+```bash
+git clone <URL_REPO_WATTKU> wattku
+cd wattku
+chmod +x install.sh
+./install.sh
+```
+
+Opsi tambahan pada `./install.sh`:
+- `./install.sh --rapl` — Memasang aturan `udev` (butuh `sudo`) agar sensor daya CPU (`/sys/class/powercap/*/energy_uj`) dapat dibaca user biasa pada kernel Linux modern (5.10+).
+- `./install.sh --port 8899` — Menggunakan port khusus untuk service Web Dashboard.
+- `./install.sh --no-service` — Hanya memasang CLI & shortcut tanpa membuat unit `systemd --user`.
+- `./install.sh --uninstall` — Menghapus wrapper CLI, service `systemd --user`, shortcut desktop, dan ikon (konfigurasi & database riwayat tetap disimpan).
+
+> **Tanpa instalasi:** Anda juga dapat langsung menjalankan `python3 cli.py status` atau `python3 cli.py web` dari dalam direktori project.
 
 ---
 
@@ -14,8 +33,10 @@ Monitor & kalkulator penggunaan listrik laptop Linux secara real-time, lengkap d
 wattku/
 ├── cli.py           # Entrypoint CLI (dipanggil melalui ~/.local/bin/wattku)
 ├── server.py        # HTTP server lokal (127.0.0.1:8765) + background sampler & API
-├── gui.py           # Aplikasi desktop native GTK3
+├── gui.py           # Aplikasi desktop native GTK3 (opsional, butuh PyGObject)
 ├── power_core.py    # Pembaca sensor daya, kalkulator tarif PLN, config, SQLite DB
+├── install.sh       # Skrip instalasi & uninstall otomatis
+├── wattku.svg       # Ikon aplikasi
 ├── static/
 │   └── index.html   # Antarmuka Web Dashboard
 └── README.md
@@ -31,14 +52,13 @@ wattku/
 | CLI Wrapper | `~/.local/bin/wattku` |
 | Unit Systemd User | `~/.config/systemd/user/wattku-web.service` |
 | Shortcut Aplikasi | `~/.local/share/applications/wattku.desktop` |
-| Shortcut Desktop | `~/Desktop/wattku.desktop` |
 | Ikon | `~/.local/share/icons/hicolor/scalable/apps/wattku.svg` |
 
 ---
 
 ## Pengelolaan Service (systemd --user)
 
-Service `wattku-web.service` sudah dikonfigurasi sebagai unit permanen (`WantedBy=default.target`, `Restart=on-failure`, `RestartSec=5s`) dan otomatis aktif saat boot/login karena `Linger=yes` aktif untuk user `mahmuddin`.
+Service `wattku-web.service` dapat dikonfigurasi sebagai unit permanen (`WantedBy=default.target`, `Restart=on-failure`, `RestartSec=5s`) dan otomatis aktif saat boot/login jika `Linger=yes` diaktifkan (`loginctl enable-linger $USER`).
 
 ```bash
 systemctl --user status wattku-web.service    # cek status
@@ -66,8 +86,8 @@ Description=WattKu Web Dashboard & Power Logger (127.0.0.1:8765)
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Documents/My Project/wattku
-ExecStart=/usr/bin/python3 "%h/Documents/My Project/wattku/server.py"
+WorkingDirectory=/path/to/wattku
+ExecStart=/usr/bin/env python3 "/path/to/wattku/cli.py" web --no-open --port 8765
 Environment=PYTHONUNBUFFERED=1
 Restart=on-failure
 RestartSec=5s
@@ -80,7 +100,7 @@ WantedBy=default.target
 
 ## Penggunaan CLI (`wattku`)
 
-Wrapper `~/.local/bin/wattku` memanggil `python3 "/home/mahmuddin/Documents/My Project/wattku/cli.py" "$@"`.
+Wrapper `~/.local/bin/wattku` memanggil `python3 "/path/to/wattku/cli.py" "$@"`.
 
 ```bash
 # Pembacaan daya saat ini (default jika tanpa subcommand)
@@ -185,4 +205,8 @@ Server hanya mendengarkan di `127.0.0.1:8765`.
   curl -sS http://127.0.0.1:8765/api/live
   ```
 - **Uji `HEAD` mengembalikan `501`:** `WattKuHandler` hanya mengimplementasikan `GET` dan `POST`, jadi gunakan `curl` biasa (bukan `curl -I`) saat mengecek status server.
+- **CPU Package terbaca `0.00 W`:**
+  - Pada kernel Linux 5.10+, `/sys/class/powercap/*/energy_uj` default-nya hanya bisa dibaca `root` (mitigasi PLATYPUS). Jalankan `./install.sh --rapl` untuk memasang aturan `udev` agar user biasa bisa membacanya.
+  - Pada perangkat tanpa RAPL (seperti Raspberry Pi / ARM SBC atau VM), `CPU Package` memang bernilai `0.00 W`. Anda dapat menyesuaikan nilai `baseline_w` di `~/.config/wattku/config.json` (atau lewat Web Dashboard) sesuai konsumsi rata-rata perangkat (misalnya `3.0–5.0 W` untuk Raspberry Pi, atau `15.0–45.0 W` untuk PC Desktop/laptop gaming).
+- **Mode PC / Raspberry Pi / Headless:** Jika perangkat tidak memiliki baterai maupun `/sys/class/backlight`, WattKu otomatis berjalan dalam mode `Listrik AC (PC / SBC)` dengan estimasi layar `0.00 W`, dan `wattku web` tidak akan memaksa membuka browser saat tidak ada `DISPLAY`/`WAYLAND_DISPLAY`.
 - **Pembacaan sensor `psys`:** Jika nilai Intel RAPL `psys` tidak mencerminkan daya sistem penuh, WattKu otomatis mengabaikannya dan menghitung daya AC dari `CPU Package + Layar + Baseline + Rugi Adaptor`.
