@@ -15,7 +15,9 @@ import json
 import math
 import os
 import platform
+import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -34,6 +36,7 @@ LOGGER_LOCK_PATH = DATA_DIR / "logger.lock"
 POWER_SUPPLY_DIR = Path("/sys/class/power_supply")
 RAPL_BASE = Path("/sys/class/powercap")
 BACKLIGHT_BASE = Path("/sys/class/backlight")
+DRM_BASE = Path("/sys/class/drm")
 
 MAX_INTEGRATION_DT_SEC = 30.0
 CO2_KG_PER_KWH = 0.85  # Approximate Indonesia grid emission factor
@@ -461,6 +464,66 @@ def _find_backlight_path() -> Path | None:
     return candidates[0] if candidates else None
 
 
+def _find_amdgpu_power_sensors() -> list[tuple[str, Path]]:
+    """Return list of (gpu_label, power1_average_or_input_path) for AMD dGPUs via hwmon."""
+    sensors: list[tuple[str, Path]] = []
+    if not DRM_BASE.exists():
+        return sensors
+    seen: set[Path] = set()
+    for card in sorted(DRM_BASE.iterdir()):
+        if not card.name.startswith("card") or "-" in card.name:
+            continue
+        hwmon_root = card / "device" / "hwmon"
+        if not hwmon_root.exists():
+            continue
+        for hm in sorted(hwmon_root.iterdir()):
+            name = (_read_text(hm / "name") or "").strip().lower()
+            if name != "amdgpu":
+                continue
+            for fname in ("power1_average", "power1_input"):
+                p = hm / fname
+                if p.exists() and p not in seen:
+                    seen.add(p)
+                    label = _read_text(card / "device" / "product_name") or "AMD Radeon GPU"
+                    sensors.append((label.strip(), p))
+                    break
+    return sensors
+
+
+def _query_nvidia_smi() -> tuple[str, float] | None:
+    """Query NVIDIA GPU name and total power draw in watts via nvidia-smi, or None."""
+    if not shutil.which("nvidia-smi"):
+        return None
+    try:
+        res = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,power.draw", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    names: list[str] = []
+    total_w = 0.0
+    for line in res.stdout.strip().splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if not parts:
+            continue
+        if parts[0]:
+            names.append(parts[0])
+        if len(parts) >= 2:
+            val = _safe_float(parts[1], -1.0)
+            if val >= 0.0:
+                total_w += val
+    if not names:
+        return None
+    label = names[0] if len(names) == 1 else f"{names[0]} (+{len(names) - 1})"
+    return label, round(total_w, 2)
+
+
 class _ProcCpuTracker:
     def __init__(self) -> None:
         self._prev_total = 0
@@ -553,6 +616,9 @@ class PowerSample:
     has_battery: bool = True
     has_backlight: bool = True
     rapl_status: str = "ok"
+    dram_w: float = 0.0
+    dgpu_w: float = 0.0
+    dgpu_name: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -567,6 +633,16 @@ class PowerSensor:
         self._bat_path = _find_battery_path()
         self._ac_paths = _find_ac_paths()
         self._backlight_path = _find_backlight_path()
+        self._amdgpu_sensors = _find_amdgpu_power_sensors()
+        self._has_nvidia = False
+        self._dgpu_name = ""
+        if self._amdgpu_sensors:
+            self._dgpu_name = self._amdgpu_sensors[0][0]
+        else:
+            nv = _query_nvidia_smi()
+            if nv is not None:
+                self._has_nvidia = True
+                self._dgpu_name = nv[0]
         self._cpu = _ProcCpuTracker()
         self._last_ts = time.monotonic()
         self._last_energy: dict[str, int] = {}
@@ -661,6 +737,21 @@ class PowerSensor:
             return 0.0
         return round(max(0.0, min(100.0, cur / mx * 100.0)), 1)
 
+    def _read_dgpu_watts(self) -> tuple[float, str]:
+        if self._amdgpu_sensors:
+            total_w = 0.0
+            for _label, path in self._amdgpu_sensors:
+                uw = _read_int(path)
+                if uw is not None and uw >= 0:
+                    total_w += uw / 1_000_000.0
+            return round(total_w, 2), self._dgpu_name
+        if self._has_nvidia:
+            nv = _query_nvidia_smi()
+            if nv is not None:
+                return nv[1], nv[0]
+            return 0.0, self._dgpu_name
+        return 0.0, ""
+
     def read(self, cfg: dict[str, Any] | None = None, integrate: bool = True) -> PowerSample:
         cfg = cfg or load_config()
         with self._lock:
@@ -679,12 +770,14 @@ class PowerSensor:
             bat = self._read_battery()
             ac_online = self._read_ac_online()
             brightness_pct = self._read_brightness_pct()
+            dgpu_w, dgpu_name = self._read_dgpu_watts()
             cpu_pct = round(self._cpu.sample(), 1)
             ram_pct, ram_used_gib, ram_total_gib = _read_ram_percent()
 
         pkg_w = rapl_w.get("package-0", 0.0)
         core_w = rapl_w.get("core", 0.0)
         uncore_w = rapl_w.get("uncore", 0.0)
+        dram_w = rapl_w.get("dram", 0.0)
         psys_raw_w = rapl_w.get("psys", 0.0)
         # On IdeaPad 5 14ITL05, psys reports ~0.08 W and does not track full platform draw.
         psys_ignored = "psys" in rapl_w and psys_raw_w < max(0.5, pkg_w * 0.25)
@@ -713,14 +806,14 @@ class PowerSensor:
                 ac_online = True
             source_mode = "ac_idle"
             source_label = "Listrik AC (PC / SBC)"
-            dc_total_w = pkg_w + display_w + baseline_w
+            dc_total_w = pkg_w + dram_w + dgpu_w + display_w + baseline_w
             wall_w = dc_total_w / eff
             adapter_loss_w = max(0.0, wall_w - dc_total_w)
         elif not ac_online or bat_status.lower() == "discharging":
             source_mode = "battery"
             source_label = "Baterai (DC Langsung)"
             # Use battery power_now if valid, else fall back to RAPL estimate
-            dc_total_w = bat_w if bat_w > 0.5 else (pkg_w + display_w + baseline_w)
+            dc_total_w = bat_w if bat_w > 0.5 else (pkg_w + dram_w + dgpu_w + display_w + baseline_w)
             wall_w = dc_total_w
             adapter_loss_w = 0.0
             if bat_w > 0.5 and bat["energy_now_wh"] > 0:
@@ -728,7 +821,7 @@ class PowerSensor:
         elif bat_status.lower() == "charging" and bat_w > 0.5:
             source_mode = "charging"
             source_label = "Charger Aktif (Mengisi Baterai)"
-            dc_system_w = pkg_w + display_w + baseline_w
+            dc_system_w = pkg_w + dram_w + dgpu_w + display_w + baseline_w
             dc_total_w = dc_system_w + bat_w
             wall_w = dc_total_w / eff
             adapter_loss_w = max(0.0, wall_w - dc_total_w)
@@ -741,7 +834,7 @@ class PowerSensor:
                 source_label = "Charger (Conservation / Long Life)"
             else:
                 source_label = "Charger (Baterai Siaga)"
-            dc_total_w = pkg_w + display_w + baseline_w
+            dc_total_w = pkg_w + dram_w + dgpu_w + display_w + baseline_w
             wall_w = dc_total_w / eff
             adapter_loss_w = max(0.0, wall_w - dc_total_w)
 
@@ -798,6 +891,9 @@ class PowerSensor:
             has_battery=has_battery,
             has_backlight=has_backlight,
             rapl_status=self._rapl_status,
+            dram_w=round(dram_w, 2),
+            dgpu_w=round(dgpu_w, 2),
+            dgpu_name=dgpu_name,
         )
 
 
@@ -878,6 +974,8 @@ class WattKuDB:
                     pkg_w REAL NOT NULL,
                     core_w REAL NOT NULL,
                     uncore_w REAL NOT NULL,
+                    dram_w REAL NOT NULL DEFAULT 0.0,
+                    dgpu_w REAL NOT NULL DEFAULT 0.0,
                     bat_w REAL NOT NULL,
                     display_w REAL NOT NULL,
                     baseline_w REAL NOT NULL,
@@ -892,6 +990,11 @@ class WattKuDB:
                 """
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts);")
+            existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(samples)").fetchall()}
+            if "dram_w" not in existing_cols:
+                conn.execute("ALTER TABLE samples ADD COLUMN dram_w REAL NOT NULL DEFAULT 0.0")
+            if "dgpu_w" not in existing_cols:
+                conn.execute("ALTER TABLE samples ADD COLUMN dgpu_w REAL NOT NULL DEFAULT 0.0")
 
     def insert_sample(
         self,
@@ -908,16 +1011,16 @@ class WattKuDB:
                 """
                 INSERT INTO samples (
                     ts, dt, source_mode, ac_online, bat_status, bat_pct,
-                    pkg_w, core_w, uncore_w, bat_w, display_w, baseline_w,
+                    pkg_w, core_w, uncore_w, dram_w, dgpu_w, bat_w, display_w, baseline_w,
                     dc_total_w, wall_w, brightness_pct, cpu_pct, ram_pct,
                     energy_wh_delta, cost_rp_delta
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     s.ts, round(dt_val, 3), s.source_mode, 1 if s.ac_online else 0,
                     s.bat_status, s.bat_pct, s.pkg_w, s.core_w, s.uncore_w,
-                    s.bat_power_w, s.display_w, s.baseline_w, s.dc_total_w,
-                    s.wall_w, s.brightness_pct, s.cpu_pct, s.ram_pct,
+                    s.dram_w, s.dgpu_w, s.bat_power_w, s.display_w, s.baseline_w,
+                    s.dc_total_w, s.wall_w, s.brightness_pct, s.cpu_pct, s.ram_pct,
                     wh_val, rp_val,
                 ),
             )
@@ -933,7 +1036,7 @@ class WattKuDB:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT ts, dt, source_mode, pkg_w, core_w, uncore_w, bat_w,
+                SELECT ts, dt, source_mode, pkg_w, core_w, uncore_w, dram_w, dgpu_w, bat_w,
                        display_w, baseline_w, dc_total_w, wall_w, brightness_pct,
                        bat_pct, cpu_pct, ram_pct, energy_wh_delta, cost_rp_delta
                 FROM samples
@@ -1266,7 +1369,7 @@ class WattKuDB:
         writer = csv.writer(buf)
         writer.writerow([
             "timestamp", "local_time", "dt_sec", "source_mode", "ac_online",
-            "bat_status", "bat_pct", "pkg_w", "core_w", "uncore_w", "bat_w",
+            "bat_status", "bat_pct", "pkg_w", "core_w", "uncore_w", "dram_w", "dgpu_w", "bat_w",
             "display_w", "baseline_w", "dc_total_w", "wall_w", "brightness_pct",
             "cpu_pct", "ram_pct", "energy_wh_delta", "cost_rp_delta", "utc_offset",
         ])
@@ -1275,7 +1378,7 @@ class WattKuDB:
                 """
                 SELECT ts, strftime('%Y-%m-%d %H:%M:%S', ts, 'unixepoch', ?) AS local_time,
                        dt, source_mode, ac_online, bat_status, bat_pct, pkg_w, core_w,
-                       uncore_w, bat_w, display_w, baseline_w, dc_total_w, wall_w,
+                       uncore_w, dram_w, dgpu_w, bat_w, display_w, baseline_w, dc_total_w, wall_w,
                        brightness_pct, cpu_pct, ram_pct, energy_wh_delta, cost_rp_delta
                 FROM samples
                 WHERE ts >= ?

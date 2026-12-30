@@ -135,6 +135,8 @@ class WattKuWindow(Gtk.Window):
             ("core", "CPU Core"),
             ("uncore", "iGPU / Uncore"),
             ("pkgother", "CPU SoC / Lain"),
+            ("dram", "DRAM (RAPL)"),
+            ("dgpu", "dGPU"),
             ("display", "Layar"),
             ("base", "Baseline Sistem"),
             ("loss", "Rugi Adaptor"),
@@ -297,6 +299,12 @@ class WattKuWindow(Gtk.Window):
         self.bars["uncore"][1].set_text(f"{s.uncore_w:.2f} W")
         self.bars["pkgother"][0].set_fraction(min(1.0, pkg_other / scale))
         self.bars["pkgother"][1].set_text(f"{pkg_other:.2f} W")
+        self.bars["dram"][0].set_fraction(min(1.0, s.dram_w / scale))
+        self.bars["dram"][1].set_text(f"{s.dram_w:.2f} W")
+        self.bars["dgpu"][0].set_fraction(min(1.0, s.dgpu_w / scale))
+        self.bars["dgpu"][1].set_text(
+            f"{s.dgpu_w:.2f} W ({s.dgpu_name})" if s.dgpu_name else "Tidak terdeteksi"
+        )
         self.bars["display"][0].set_fraction(min(1.0, s.display_w / scale))
         self.bars["display"][1].set_text(f"{s.display_w:.2f} W ({s.brightness_pct:.0f}%)")
         self.bars["base"][0].set_fraction(min(1.0, s.baseline_w / scale))
