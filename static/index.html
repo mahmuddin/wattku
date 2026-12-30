@@ -553,6 +553,64 @@
       transition: width 300ms ease;
     }
 
+    /* Hardware telemetry bars */
+    .hw-row-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .hw-row {
+      display: grid;
+      grid-template-columns: minmax(115px, 1.25fr) 1fr auto;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+    .hw-row-label {
+      color: var(--ink-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .hw-bar-track {
+      height: 7px;
+      background: var(--surface-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .hw-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 280ms ease;
+    }
+    .hw-bar-fill.ok { background: var(--teal); }
+    .hw-bar-fill.warn { background: var(--accent); }
+    .hw-bar-fill.danger { background: var(--danger); }
+    .hw-bar-fill.fan { background: var(--bar-bat); }
+    .hw-row-val {
+      color: var(--ink);
+      font-weight: 500;
+      text-align: right;
+      min-width: 72px;
+    }
+    .hw-divider {
+      border-top: 1px solid var(--border);
+      margin: 12px 0;
+    }
+    .hw-subhead {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--ink-soft);
+      margin-bottom: 8px;
+    }
+    .hw-empty {
+      font-size: 12.5px;
+      color: var(--ink-soft);
+    }
+
     .kv-list {
       display: grid;
       grid-template-columns: 1fr auto;
@@ -1012,7 +1070,7 @@
               <span class="mono" id="val-display">-- W</span>
             </div>
             <div class="legend-item">
-              <span class="legend-left"><span class="swatch" style="background:var(--bar-base)"></span>Board / RAM / SSD</span>
+              <span class="legend-left"><span class="swatch" style="background:var(--bar-base)"></span><span id="label-base">Board / RAM / SSD</span></span>
               <span class="mono" id="val-base">-- W</span>
             </div>
             <div class="legend-item">
@@ -1074,6 +1132,45 @@
           <div class="kpi-label">Total Tercatat (DB)</div>
           <div class="kpi-val mono" id="kpi-all-kwh">0,000 kWh</div>
           <div class="kpi-note mono" id="kpi-all-samples">0 sampel · Retensi 90 hari</div>
+        </div>
+      </div>
+
+      <div class="grid-2" id="hw-telemetry-grid">
+        <div class="surface">
+          <div class="section-head">
+            <h2 class="section-title">Suhu &amp; Kipas Hardware</h2>
+            <span class="section-meta" id="hw-thermal-meta">hwmon</span>
+          </div>
+          <div class="hw-subhead">Suhu Komponen</div>
+          <div class="hw-row-list" id="hw-temp-list">
+            <div class="hw-empty">Memindai sensor suhu…</div>
+          </div>
+          <div class="hw-divider"></div>
+          <div class="hw-subhead">Kecepatan Kipas</div>
+          <div class="hw-row-list" id="hw-fan-list">
+            <div class="hw-empty">Tidak ada sensor kipas</div>
+          </div>
+        </div>
+
+        <div class="surface">
+          <div class="section-head">
+            <h2 class="section-title">Frekuensi, Profil Daya &amp; Periferal</h2>
+            <span class="section-meta" id="hw-psys-badge">--</span>
+          </div>
+          <div class="kv-list">
+            <span class="kv-k">Clock CPU (rata / maks)</span><span class="kv-v mono" id="hw-cpu-freq">-- MHz</span>
+            <span class="kv-k">Power Limit CPU (PL1)</span><span class="kv-v mono" id="hw-cpu-pl1">--</span>
+            <span class="kv-k">Governor / EPP / Turbo</span><span class="kv-v mono" id="hw-cpu-prof">--</span>
+            <span class="kv-k">Clock Intel iGPU</span><span class="kv-v mono" id="hw-igpu-freq">--</span>
+            <span class="kv-k">dGPU Status &amp; Beban</span><span class="kv-v mono" id="hw-dgpu-meta">--</span>
+            <span class="kv-k">USB-C Power Delivery</span><span class="kv-v mono" id="hw-usbc-pd">--</span>
+            <span class="kv-k">Backlight Keyboard</span><span class="kv-v mono" id="hw-kbd-led">--</span>
+          </div>
+          <div class="hw-divider"></div>
+          <div class="hw-subhead">Baterai Periferal</div>
+          <div class="hw-row-list" id="hw-devbat-list">
+            <div class="hw-empty">Tidak ada periferal terdeteksi</div>
+          </div>
         </div>
       </div>
 
@@ -1558,6 +1655,11 @@
     };
 
     const $ = (id) => document.getElementById(id);
+    const escHtml = (str) => String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
 
     function toast(msg) {
       const el = $("toast");
@@ -1692,13 +1794,137 @@
       $("val-pkgother").textContent = `${fmtNum(pkgOther, 2)} W`;
       $("val-dram").textContent = `${fmtNum(s.dram_w || 0, 2)} W`;
       $("label-dgpu").textContent = s.dgpu_name ? `dGPU (${s.dgpu_name})` : "dGPU";
-      $("val-dgpu").textContent = s.dgpu_name ? `${fmtNum(s.dgpu_w || 0, 2)} W` : "Tidak ada";
+      if (!s.dgpu_name) {
+        $("val-dgpu").textContent = "Tidak ada";
+      } else if (s.dgpu_state === "suspended") {
+        $("val-dgpu").textContent = "0,00 W (D3cold)";
+      } else {
+        $("val-dgpu").textContent = `${fmtNum(s.dgpu_w || 0, 2)} W`;
+      }
       $("val-bright").textContent = `${fmtNum(s.brightness_pct, 0)}%`;
       $("val-display").textContent = `${fmtNum(s.display_w, 2)} W`;
-      $("val-base").textContent = `${fmtNum(s.baseline_w, 1)} W`;
+      if (s.psys_used) {
+        $("label-base").textContent = `Board / Lainnya (PSys ${fmtNum(s.psys_raw_w, 1)} W)`;
+        $("val-base").textContent = `${fmtNum(s.baseline_w, 2)} W`;
+      } else {
+        $("label-base").textContent = "Board / RAM / SSD (Est.)";
+        $("val-base").textContent = `${fmtNum(s.baseline_w, 1)} W`;
+      }
       $("val-bat-w").textContent = `${fmtNum(s.bat_power_w, 2)} W`;
       $("val-loss").textContent = `${fmtNum(s.adapter_loss_w, 2)} W`;
       $("val-dc-total").textContent = `${fmtNum(s.dc_total_w, 2)} W`;
+
+      // Hardware telemetry: Temps, Fans, Clocks, USB-C PD, Peripherals
+      const tempList = $("hw-temp-list");
+      const temps = Array.isArray(s.temps) ? s.temps : [];
+      if (temps.length) {
+        const peakT = Math.max(...temps.map((t) => Number(t.temp_c) || 0));
+        $("hw-thermal-meta").textContent = `Puncak ${fmtNum(peakT, 1)}°C`;
+        tempList.innerHTML = temps.map((t) => {
+          const val = Number(t.temp_c) || 0;
+          const pct = Math.max(4, Math.min(100, (val / 100) * 100));
+          const cls = val >= 80 ? "danger" : (val >= 62 ? "warn" : "ok");
+          return `<div class="hw-row" title="${escHtml(t.source || "")}">
+            <span class="hw-row-label">${escHtml(t.label)}</span>
+            <div class="hw-bar-track"><div class="hw-bar-fill ${cls}" style="width:${pct}%"></div></div>
+            <span class="hw-row-val mono">${fmtNum(val, 1)} °C</span>
+          </div>`;
+        }).join("");
+      } else {
+        $("hw-thermal-meta").textContent = "N/A";
+        tempList.innerHTML = '<div class="hw-empty">Sensor suhu tidak tersedia</div>';
+      }
+
+      const fanList = $("hw-fan-list");
+      const fans = Array.isArray(s.fans) ? s.fans : [];
+      if (fans.length) {
+        fanList.innerHTML = fans.map((f) => {
+          const rpm = Number(f.rpm) || 0;
+          const maxRpm = Number(f.max_rpm) || 5000;
+          const pct = Math.max(0, Math.min(100, (rpm / maxRpm) * 100));
+          const maxNote = f.max_rpm ? ` / ${f.max_rpm}` : "";
+          return `<div class="hw-row" title="${escHtml(f.source || "")}${maxNote}">
+            <span class="hw-row-label">${escHtml(f.label)}</span>
+            <div class="hw-bar-track"><div class="hw-bar-fill fan" style="width:${pct}%"></div></div>
+            <span class="hw-row-val mono">${rpm.toLocaleString("id-ID")} RPM</span>
+          </div>`;
+        }).join("");
+      } else {
+        fanList.innerHTML = '<div class="hw-empty">Tidak ada sensor kipas</div>';
+      }
+
+      $("hw-psys-badge").textContent = s.psys_used
+        ? `PSys Aktif (${fmtNum(s.psys_raw_w, 1)} W)`
+        : `Mode Baseline (${fmtNum(s.config_baseline_w ?? s.baseline_w, 1)} W)`;
+      $("hw-cpu-freq").textContent = s.cpu_freq_mhz
+        ? `${s.cpu_freq_mhz} / ${s.cpu_freq_max_mhz} MHz`
+        : "Tidak tersedia";
+      $("hw-cpu-pl1").textContent = s.cpu_pl1_w ? `${fmtNum(s.cpu_pl1_w, 0)} W` : "—";
+      const profBits = [];
+      if (s.cpu_governor) profBits.push(s.cpu_governor);
+      if (s.cpu_epp) profBits.push(s.cpu_epp);
+      if (s.cpu_turbo !== null && s.cpu_turbo !== undefined) profBits.push(s.cpu_turbo ? "Turbo ON" : "Turbo OFF");
+      if (s.platform_profile) profBits.push(s.platform_profile);
+      $("hw-cpu-prof").textContent = profBits.length ? profBits.join(" · ") : "—";
+      $("hw-igpu-freq").textContent = (s.igpu_freq_mhz !== null && s.igpu_freq_mhz !== undefined)
+        ? `${s.igpu_freq_mhz}${s.igpu_max_freq_mhz ? " / " + s.igpu_max_freq_mhz : ""} MHz`
+        : "—";
+
+      if (!s.dgpu_name) {
+        $("hw-dgpu-meta").textContent = "Tidak terdeteksi";
+      } else if (s.dgpu_state === "suspended") {
+        $("hw-dgpu-meta").textContent = "Tidur (RTD3 / D3cold)";
+      } else {
+        const dBits = [];
+        if (s.dgpu_util_pct !== null && s.dgpu_util_pct !== undefined) dBits.push(`GPU ${fmtNum(s.dgpu_util_pct, 0)}%`);
+        if (s.dgpu_mem_pct !== null && s.dgpu_mem_pct !== undefined) dBits.push(`VRAM ${fmtNum(s.dgpu_mem_pct, 0)}%`);
+        if (s.dgpu_pstate) dBits.push(s.dgpu_pstate);
+        if (s.dgpu_clock_mhz !== null && s.dgpu_clock_mhz !== undefined) dBits.push(`${s.dgpu_clock_mhz} MHz`);
+        $("hw-dgpu-meta").textContent = dBits.length ? dBits.join(" · ") : "Aktif";
+      }
+
+      if (s.usbc_pd_present) {
+        const pdSt = s.usbc_pd_online ? "Aktif" : (s.usbc_pd_status || "Siaga");
+        $("hw-usbc-pd").textContent = `${fmtNum(s.usbc_pd_w, 2)} W (${fmtNum(s.usbc_pd_voltage_v, 1)}V · ${fmtNum(s.usbc_pd_current_a, 2)}A · ${pdSt})`;
+      } else {
+        $("hw-usbc-pd").textContent = "Tidak tersedia";
+      }
+
+      $("hw-kbd-led").textContent = (s.kbd_backlight_level !== null && s.kbd_backlight_level !== undefined && s.kbd_backlight_max)
+        ? `Level ${s.kbd_backlight_level} / ${s.kbd_backlight_max}`
+        : "Tidak tersedia";
+
+      const devBatList = $("hw-devbat-list");
+      const devBats = Array.isArray(s.device_batteries) ? s.device_batteries : [];
+      if (devBats.length) {
+        devBatList.innerHTML = devBats.map((d) => {
+          const title = [d.manufacturer, d.name].filter(Boolean).join(" ") || d.id;
+          const isSleep = d.online === false;
+          const level = isSleep
+            ? "Siaga"
+            : ((d.pct !== null && d.pct !== undefined) ? `${d.pct}%` : (d.capacity_level || d.status));
+          const pct = isSleep
+            ? 0
+            : ((d.pct !== null && d.pct !== undefined) ? d.pct : (level === "Full" ? 100 : level === "High" ? 80 : level === "Normal" ? 60 : 25));
+          const cls = isSleep ? "fan" : (pct <= 20 ? "danger" : (pct <= 40 ? "warn" : "ok"));
+          return `<div class="hw-row">
+            <span class="hw-row-label" title="${escHtml(title)}">${escHtml(title)}</span>
+            <div class="hw-bar-track"><div class="hw-bar-fill ${cls}" style="width:${pct}%"></div></div>
+            <span class="hw-row-val mono">${escHtml(level)}</span>
+          </div>`;
+        }).join("");
+      } else {
+        devBatList.innerHTML = '<div class="hw-empty">Tidak ada periferal terdeteksi</div>';
+      }
+
+      const noteEl = $("sensor-note");
+      if (noteEl) {
+        if (s.psys_used) {
+          noteEl.innerHTML = `<strong>Sensor PSys aktif (${fmtNum(s.psys_raw_w, 2)} W):</strong> Daya platform DC dibaca langsung dari <code>intel-rapl:1 (psys)</code> bersama <code>package-0</code>, <code>dram</code>, dan sensor dGPU${s.dgpu_name ? " (<code>" + escHtml(s.dgpu_name) + "</code>)" : ""}. Sisa daya motherboard/PCH/NVMe/Wi-Fi/kipas dihitung otomatis dari selisih <code>psys</code>, lalu dibagi efisiensi adaptor AC→DC.`;
+        } else if (s.psys_ignored) {
+          noteEl.innerHTML = `<strong>Catatan akurasi sensor:</strong> Sensor <code>psys</code> diabaikan (${fmtNum(s.psys_raw_w, 2)} W, tidak merepresentasikan daya penuh perangkat ini). WattKu menggunakan <code>package-0</code> + <code>dram</code> + dGPU + estimasi layar + baseline sistem (${fmtNum(s.config_baseline_w ?? s.baseline_w, 1)} W), lalu dibagi efisiensi adaptor AC→DC.`;
+        }
+      }
 
       const chargeAdd = s.source_mode === "charging" ? s.bat_power_w : 0;
       const dramW = s.dram_w || 0;

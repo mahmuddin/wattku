@@ -42,17 +42,36 @@ def cmd_status(_args: argparse.Namespace) -> None:
     print(f"Sumber Daya     : {s.source_label}")
     print(f"Daya Colokan AC : {s.wall_w:.2f} W  ({_fmt_rp_dec(s.cost_rp_per_hour)}/jam | 8j/hari ≈ {_fmt_rp(proj_mo)}/bln)")
     pkg_other = max(0.0, s.pkg_w - s.core_w - s.uncore_w)
-    print(f"  - CPU Package : {s.pkg_w:.2f} W  (Core: {s.core_w:.2f} W | Uncore/iGPU: {s.uncore_w:.2f} W | SoC: {pkg_other:.2f} W)")
+    pl1_str = f" | PL1: {s.cpu_pl1_w:.0f} W" if s.cpu_pl1_w else ""
+    print(f"  - CPU Package : {s.pkg_w:.2f} W  (Core: {s.core_w:.2f} W | Uncore/iGPU: {s.uncore_w:.2f} W | SoC: {pkg_other:.2f} W{pl1_str})")
     if s.dram_w > 0:
         print(f"  - DRAM (RAPL) : {s.dram_w:.2f} W")
     if s.dgpu_name:
-        print(f"  - dGPU        : {s.dgpu_w:.2f} W  ({s.dgpu_name})")
+        if s.dgpu_state == "suspended":
+            print(f"  - dGPU        : 0.00 W  ({s.dgpu_name} · Tidur/D3cold)")
+        else:
+            dgpu_bits = [s.dgpu_name]
+            if s.dgpu_util_pct is not None:
+                dgpu_bits.append(f"Load {s.dgpu_util_pct:.0f}%")
+            if s.dgpu_pstate:
+                dgpu_bits.append(s.dgpu_pstate)
+            if s.dgpu_clock_mhz is not None:
+                dgpu_bits.append(f"{s.dgpu_clock_mhz} MHz")
+            print(f"  - dGPU        : {s.dgpu_w:.2f} W  ({' · '.join(dgpu_bits)})")
     if s.has_backlight:
         print(f"  - Layar       : {s.display_w:.2f} W  (Brightness {s.brightness_pct:.0f}%)")
     else:
         print(f"  - Layar       : {s.display_w:.2f} W  (tidak ada backlight internal)")
-    print(f"  - Baseline    : {s.baseline_w:.2f} W  (Board/RAM/SSD/Wi-Fi/Fan)")
+    if s.psys_used:
+        print(f"  - Board/Lain  : {s.baseline_w:.2f} W  (Sensor PSys Total: {s.psys_raw_w:.2f} W)")
+    else:
+        print(f"  - Baseline    : {s.baseline_w:.2f} W  (Estimasi Board/RAM/SSD/Wi-Fi/Fan)")
     print(f"  - Rugi Adaptor: {s.adapter_loss_w:.2f} W  (Efisiensi {round(s.adapter_efficiency * 100)}%)")
+    if s.usbc_pd_present:
+        pd_state = "Aktif" if s.usbc_pd_online else (s.usbc_pd_status or "Siaga")
+        print(f"  - USB-C PD    : {s.usbc_pd_w:.2f} W  ({s.usbc_pd_voltage_v:.2f} V · {s.usbc_pd_current_a:.2f} A · {pd_state})")
+    if s.kbd_backlight_level is not None and s.kbd_backlight_max:
+        print(f"  - Keyboard LED: Level {s.kbd_backlight_level}/{s.kbd_backlight_max}")
     if s.rapl_status == "permission_denied":
         print("  * Info RAPL   : izin baca /sys/class/powercap/*/energy_uj ditolak (root-only). Jalankan ./install.sh --rapl untuk mengaktifkan.")
     elif s.rapl_status == "unavailable":
@@ -67,6 +86,42 @@ def cmd_status(_args: argparse.Namespace) -> None:
     else:
         print("Baterai         : Tidak ada (mode PC / SBC)")
     print(f"CPU / RAM       : {s.cpu_pct:.1f}% / {s.ram_pct:.1f}% ({s.ram_used_gib:.1f}/{s.ram_total_gib:.1f} GiB)")
+    if s.temps:
+        t_parts = [f"{t['label']} {t['temp_c']:.1f}°C" for t in s.temps]
+        print(f"Suhu Hardware   : {' | '.join(t_parts)}")
+    if s.fans:
+        f_parts = [
+            f"{f['label']} {f['rpm']} RPM" + (f"/{f['max_rpm']}" if f.get("max_rpm") else "")
+            for f in s.fans
+        ]
+        print(f"Kipas           : {' | '.join(f_parts)}")
+    clk_parts: list[str] = []
+    if s.cpu_freq_mhz:
+        clk_parts.append(f"CPU {s.cpu_freq_mhz} MHz (maks {s.cpu_freq_max_mhz} MHz)")
+    if s.igpu_freq_mhz is not None:
+        igpu_s = f"iGPU {s.igpu_freq_mhz} MHz" + (f"/{s.igpu_max_freq_mhz}" if s.igpu_max_freq_mhz else "")
+        clk_parts.append(igpu_s)
+    if s.cpu_governor:
+        gov_s = s.cpu_governor + (f"/{s.cpu_epp}" if s.cpu_epp else "")
+        clk_parts.append(gov_s)
+    if s.cpu_turbo is not None:
+        clk_parts.append(f"Turbo {'ON' if s.cpu_turbo else 'OFF'}")
+    if s.platform_profile:
+        clk_parts.append(f"Profil {s.platform_profile}")
+    if clk_parts:
+        print(f"Clock & Profil  : {' | '.join(clk_parts)}")
+    if s.device_batteries:
+        d_parts = []
+        for d in s.device_batteries:
+            if d.get("online") is False:
+                lvl = "Siaga / Sleep"
+            elif d.get("pct") is not None:
+                lvl = f"{d['pct']}%"
+            else:
+                lvl = d.get("capacity_level") or d.get("status")
+            label = f"{d['manufacturer']} {d['name']}".strip()
+            d_parts.append(f"{label} ({lvl})")
+        print(f"Periferal       : {' | '.join(d_parts)}")
 
 
 def cmd_watch(args: argparse.Namespace) -> None:
@@ -78,7 +133,7 @@ def cmd_watch(args: argparse.Namespace) -> None:
         db = None
     interval = max(1.0, float(args.interval))
     print(f"Memantau daya setiap {interval:.1f}s (Ctrl+C untuk berhenti){' + logging SQLite' if db else ''}...")
-    print(f"{'WAKTU':<10} {'MODE':<10} {'WALL W':>8} {'PKG W':>7} {'DRAM W':>7} {'DGPU W':>7} {'DISP W':>7} {'LOSS W':>7} {'BAT':>6} {'RP/JAM':>10}")
+    print(f"{'WAKTU':<10} {'MODE':<10} {'WALL W':>8} {'PKG W':>7} {'DRAM W':>7} {'DGPU W':>7} {'CPU°C':>6} {'GPU°C':>6} {'BAT':>6} {'RP/JAM':>10}")
     try:
         while True:
             time.sleep(interval)
@@ -87,9 +142,11 @@ def cmd_watch(args: argparse.Namespace) -> None:
             if db:
                 db.insert_sample(s)
             ts = time.strftime("%H:%M:%S")
+            ct = f"{s.cpu_temp_c:.0f}°C" if s.cpu_temp_c is not None else "-"
+            gt = f"{s.dgpu_temp_c:.0f}°C" if s.dgpu_temp_c is not None else "-"
             print(
                 f"{ts:<10} {s.source_mode:<10} {s.wall_w:>8.2f} {s.pkg_w:>7.2f} "
-                f"{s.dram_w:>7.2f} {s.dgpu_w:>7.2f} {s.display_w:>7.2f} {s.adapter_loss_w:>7.2f} {s.bat_pct:>5}% "
+                f"{s.dram_w:>7.2f} {s.dgpu_w:>7.2f} {ct:>6} {gt:>6} {s.bat_pct:>5}% "
                 f"Rp {s.cost_rp_per_hour:>7.1f}"
             )
     except KeyboardInterrupt:

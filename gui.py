@@ -131,6 +131,7 @@ class WattKuWindow(Gtk.Window):
         # Breakdown bars
         grid = Gtk.Grid(column_spacing=10, row_spacing=6)
         self.bars: dict[str, tuple[Gtk.ProgressBar, Gtk.Label]] = {}
+        self.bar_names: dict[str, Gtk.Label] = {}
         rows = [
             ("core", "CPU Core"),
             ("uncore", "iGPU / Uncore"),
@@ -138,7 +139,7 @@ class WattKuWindow(Gtk.Window):
             ("dram", "DRAM (RAPL)"),
             ("dgpu", "dGPU"),
             ("display", "Layar"),
-            ("base", "Baseline Sistem"),
+            ("base", "Platform / Board"),
             ("loss", "Rugi Adaptor"),
             ("bat", "Baterai"),
         ]
@@ -153,11 +154,22 @@ class WattKuWindow(Gtk.Window):
             grid.attach(bar, 1, idx, 1, 1)
             grid.attach(l_val, 2, idx, 1, 1)
             self.bars[key] = (bar, l_val)
+            self.bar_names[key] = l_name
         root.pack_start(grid, False, False, 2)
 
         self.lbl_bat_info = Gtk.Label(label="Baterai: --", xalign=0)
         self.lbl_bat_info.get_style_context().add_class("hero-sub")
         root.pack_start(self.lbl_bat_info, False, False, 0)
+
+        self.lbl_hw_temps = Gtk.Label(label="Suhu: --", xalign=0)
+        self.lbl_hw_temps.set_ellipsize(3)
+        self.lbl_hw_temps.get_style_context().add_class("hero-sub")
+        root.pack_start(self.lbl_hw_temps, False, False, 0)
+
+        self.lbl_hw_fans = Gtk.Label(label="Kipas & Clock: --", xalign=0)
+        self.lbl_hw_fans.set_ellipsize(3)
+        self.lbl_hw_fans.get_style_context().add_class("hero-sub")
+        root.pack_start(self.lbl_hw_fans, False, False, 0)
 
         self.lbl_today = Gtk.Label(label="Hari ini: 0,000 kWh · Rp 0", xalign=0)
         self.lbl_today.get_style_context().add_class("mono")
@@ -302,13 +314,26 @@ class WattKuWindow(Gtk.Window):
         self.bars["dram"][0].set_fraction(min(1.0, s.dram_w / scale))
         self.bars["dram"][1].set_text(f"{s.dram_w:.2f} W")
         self.bars["dgpu"][0].set_fraction(min(1.0, s.dgpu_w / scale))
-        self.bars["dgpu"][1].set_text(
-            f"{s.dgpu_w:.2f} W ({s.dgpu_name})" if s.dgpu_name else "Tidak terdeteksi"
-        )
+        if s.dgpu_name:
+            self.bar_names["dgpu"].set_tooltip_text(s.dgpu_name)
+            if s.dgpu_state == "suspended":
+                self.bars["dgpu"][1].set_text("0.00 W (D3cold)")
+            else:
+                extra = f" · {s.dgpu_temp_c:.0f}°C" if s.dgpu_temp_c is not None else ""
+                if s.dgpu_util_pct is not None:
+                    extra += f" · {s.dgpu_util_pct:.0f}%"
+                self.bars["dgpu"][1].set_text(f"{s.dgpu_w:.2f} W{extra}")
+        else:
+            self.bars["dgpu"][1].set_text("Tidak terdeteksi")
         self.bars["display"][0].set_fraction(min(1.0, s.display_w / scale))
         self.bars["display"][1].set_text(f"{s.display_w:.2f} W ({s.brightness_pct:.0f}%)")
         self.bars["base"][0].set_fraction(min(1.0, s.baseline_w / scale))
-        self.bars["base"][1].set_text(f"{s.baseline_w:.1f} W")
+        if s.psys_used:
+            self.bar_names["base"].set_text("Board (PSys)")
+            self.bars["base"][1].set_text(f"{s.baseline_w:.2f} W (PSys {s.psys_raw_w:.1f}W)")
+        else:
+            self.bar_names["base"].set_text("Baseline Sistem")
+            self.bars["base"][1].set_text(f"{s.baseline_w:.1f} W")
         self.bars["loss"][0].set_fraction(min(1.0, s.adapter_loss_w / scale))
         self.bars["loss"][1].set_text(f"{s.adapter_loss_w:.2f} W")
         if s.has_battery:
@@ -322,6 +347,26 @@ class WattKuWindow(Gtk.Window):
             self.bars["bat"][0].set_fraction(0.0)
             self.bars["bat"][1].set_text("Tidak ada (PC / SBC)")
             self.lbl_bat_info.set_text("Perangkat tanpa baterai · Mode Listrik AC")
+
+        if s.temps:
+            t_txt = " · ".join(f"{t['label'].split(' (')[0]} {t['temp_c']:.0f}°C" for t in s.temps[:5])
+            self.lbl_hw_temps.set_text(f"Suhu: {t_txt}")
+            self.lbl_hw_temps.set_tooltip_text(" | ".join(f"{t['label']}: {t['temp_c']:.1f}°C" for t in s.temps))
+        else:
+            self.lbl_hw_temps.set_text("Suhu: tidak tersedia")
+
+        fc_parts: list[str] = []
+        if s.fans:
+            fc_parts.append(" / ".join(f"{f['rpm']} RPM" for f in s.fans))
+        if s.cpu_freq_mhz:
+            fc_parts.append(f"CPU {s.cpu_freq_mhz} MHz")
+        if s.igpu_freq_mhz is not None:
+            fc_parts.append(f"iGPU {s.igpu_freq_mhz} MHz")
+        if s.cpu_governor:
+            fc_parts.append(s.cpu_governor)
+        if s.kbd_backlight_level is not None and s.kbd_backlight_max:
+            fc_parts.append(f"Kbd {s.kbd_backlight_level}/{s.kbd_backlight_max}")
+        self.lbl_hw_fans.set_text(f"Kipas & Clock: {' · '.join(fc_parts) if fc_parts else '--'}")
 
         totals = self.db.get_totals()
         self.lbl_today.set_text(
